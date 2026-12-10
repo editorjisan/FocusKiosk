@@ -278,6 +278,26 @@
             android:name=".policy.EngineGuardianReceiver"
             android:exported="false" />
 
+        <!-- EMERGENCY UNLOCK AUTO-RELOCK RECEIVER (5-min hardcoded emergency unlock) -->
+        <receiver
+            android:name=".policy.EmergencyUnlockReceiver"
+            android:exported="false"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="com.focuskiosk.policy.ACTION_EMERGENCY_UNLOCK_END" />
+            </intent-filter>
+        </receiver>
+
+        <!-- PACKAGE ADDED RECEIVER (Double-Lock: instantly hides/suspends any remote PC Play Store install) -->
+        <receiver
+            android:name=".policy.PackageAddedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
         <!-- UPLOAD WINDOW ALARM (normal alarm, stoppable from the notification) -->
         <service
             android:name=".policy.UploadWindowAlarmService"

@@ -26,6 +26,10 @@ class FkPushService : FirebaseMessagingService() {
         val soon = FkCloud.upcomingTimes(app, now).firstOrNull { it in now..(now + 15_000L) }
         if (soon != null) runCatching { Thread.sleep(soon - now + 400L) }
 
+        // Emergency unlock: auto-relock if the 5-minute timer has expired.
+        runCatching { com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(app) }
+            .onFailure { Log.e(TAG, "emergency unlock sync failed: ${it.message}") }
+
         // Upload window: opens / closes / re-arms exactly as the alarm would have.
         runCatching { WorkWindowScheduler.checkAndSyncWindow(app) }
             .onFailure { Log.e(TAG, "window sync failed: ${it.message}") }

@@ -36,6 +36,10 @@ object SilentInstaller {
             Log.e(TAG, "APK missing or empty: ${apkFile.absolutePath}"); return
         }
 
+        // Temporarily lift DISALLOW_INSTALL_APPS so FocusKiosk's own silent OTA update
+        // always succeeds cleanly on every OEM, even while Focus Lock is active.
+        com.focuskiosk.policy.PolicyEnforcer.unblockAppInstalls(context)
+
         val installer = context.packageManager.packageInstaller
 
         // 1. Configure session.

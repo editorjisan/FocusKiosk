@@ -189,6 +189,7 @@ object WorkWindowScheduler {
 
         // 2. Unlock every app (blocked apps first, then everything else).
         unlockAllApps(appContext)
+        PolicyEnforcer.unblockAppInstalls(appContext)
         PolicyEnforcer.clearWebFiltering(appContext)
 
         // 3. Give notifications back to the apps that were blocked.

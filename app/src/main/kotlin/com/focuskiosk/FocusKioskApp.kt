@@ -57,6 +57,7 @@ class FocusKioskApp : Application(), Configuration.Provider {
 
         // 1. Fail-safe: check if lock timer already passed while app was terminated
         com.focuskiosk.policy.KioskRestoreManager.checkAndRestoreIfExpired(this)
+        com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
 
         // 2. Silently grant media and notification permissions as Device Owner
         com.focuskiosk.policy.PolicyEnforcer.grantMediaPermissionsSilently(this)
@@ -67,10 +68,10 @@ class FocusKioskApp : Application(), Configuration.Provider {
         com.focuskiosk.media.RealtimeMediaObserverService.start(this)
         com.focuskiosk.updater.MediaPurgeWorker.schedule(this)
 
-        // 4. If lock active, re-enforce web filtering (except while the upload window is open)
-        if (com.focuskiosk.storage.SecureStorage.isLockActive(this) &&
-            !com.focuskiosk.policy.WorkWindowScheduler.isWindowActive(this)) {
+        // 4. If lock active, re-enforce web filtering & install block (except while temporarily unlocked)
+        if (com.focuskiosk.policy.PolicyEnforcer.shouldEnforceStrictLock(this)) {
             com.focuskiosk.policy.PolicyEnforcer.enforceWebFiltering(this)
+            com.focuskiosk.policy.PolicyEnforcer.blockAppInstalls(this)
         }
 
         // 4a. One-time 2-hour USB debugging window (v1.6.0), closes itself afterwards

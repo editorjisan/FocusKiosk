@@ -30,6 +30,11 @@ object AlarmStore {
     private const val KEY_MIGRATED = "migrated_v150"
     private const val KEY_GUARD_PREFIX = "guard_had_"
     private const val KEY_GUARD_ENGAGED = "guard_engaged"
+    private const val KEY_VOLUME_PERCENT = "alarm_volume_percent"
+
+    const val DEFAULT_VOLUME_PERCENT = 50
+    const val MIN_VOLUME_PERCENT = 20
+    const val MAX_VOLUME_PERCENT = 100
 
     const val DEFAULT_PORTAL_USER = "jisan"
     const val PORTAL_URL = "https://editorjisan.github.io/FocusKiosk/"
@@ -47,6 +52,17 @@ object AlarmStore {
 
     fun saveAlarms(context: Context, list: List<AlarmItem>) {
         prefs(context).edit().putString(KEY_ALARMS, AlarmItem.listToJsonString(list)).commit()
+    }
+
+    // ── Alarm volume (default 50%, configurable 20%–100%, Direct Boot safe) ───
+
+    fun alarmVolumePercent(context: Context): Int =
+        prefs(context).getInt(KEY_VOLUME_PERCENT, DEFAULT_VOLUME_PERCENT)
+            .coerceIn(MIN_VOLUME_PERCENT, MAX_VOLUME_PERCENT)
+
+    fun setAlarmVolumePercent(context: Context, percent: Int) {
+        val clamped = percent.coerceIn(MIN_VOLUME_PERCENT, MAX_VOLUME_PERCENT)
+        prefs(context).edit().putInt(KEY_VOLUME_PERCENT, clamped).commit()
     }
 
     // ── PC portal credentials ─────────────────────────────────────────────────

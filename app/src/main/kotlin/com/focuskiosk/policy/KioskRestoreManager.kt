@@ -97,6 +97,7 @@ object KioskRestoreManager {
             }
         }
 
+        EmergencyUnlockManager.resetActiveOnly(appContext)
         WorkWindowScheduler.resetAllWindows(appContext)
         cancelScheduledFailSafe(appContext)
 

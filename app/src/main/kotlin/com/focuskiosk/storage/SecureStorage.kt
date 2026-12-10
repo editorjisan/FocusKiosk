@@ -53,6 +53,11 @@ object SecureStorage {
     const val KEY_ACTIVE_WINDOW_START_MS    = "active_window_start_ms"    // Start of the window that is open right now
     const val KEY_LOCK_START_MS             = "lock_start_ms"             // When the current focus lock began
     const val KEY_LAST_DURATION_MINS        = "last_duration_mins"        // Last lock duration chosen in the UI
+
+    // ── Emergency Unlock (hardcoded: max 1/day, max 5 minutes) ──────────────
+    const val KEY_EMERGENCY_UNLOCK_ACTIVE   = "emergency_unlock_active"
+    const val KEY_EMERGENCY_UNLOCK_END_MS   = "emergency_unlock_end_ms"
+    const val KEY_EMERGENCY_UNLOCK_LAST_DAY = "emergency_unlock_last_day" // YYYY-MM-DD local date
     // ─────────────────────────────────────────────────────────────────────────
 
     // ── Legacy (pre-1.5) alarm keys — alarms now live in alarm.AlarmStore ──────

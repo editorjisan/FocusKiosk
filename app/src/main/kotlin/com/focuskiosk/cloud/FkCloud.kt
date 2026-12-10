@@ -88,6 +88,12 @@ object FkCloud {
                 out += s.nextWindowEndMs
             }
         }
+        runCatching {
+            if (com.focuskiosk.policy.EmergencyUnlockManager.isActive(app)) {
+                val endMs = com.focuskiosk.policy.EmergencyUnlockManager.endTimeMs(app)
+                if (endMs > 0L) out += endMs
+            }
+        }
         runCatching { out += AlarmStore.nextAlarmMs(app) }
         return out.filter { it > now - 60_000L && it < now + 40L * 86_400_000L }.distinct().sorted().take(12)
     }

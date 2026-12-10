@@ -30,12 +30,16 @@ class WatchdogReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             "android.intent.action.LOCKED_BOOT_COMPLETED" -> {
                 KioskRestoreManager.checkAndRestoreIfExpired(context)
+                EmergencyUnlockManager.checkAndSync(context)
                 WorkWindowScheduler.checkAndSyncWindow(context)
+                PolicyEnforcer.reassertHidden(context)
                 EngineGuardian.kick(context)
             }
             else -> {
                 KioskRestoreManager.checkAndRestoreIfExpired(context)
+                EmergencyUnlockManager.checkAndSync(context)
                 WorkWindowScheduler.checkAndSyncWindow(context)
+                PolicyEnforcer.reassertHidden(context)
             }
         }
     }

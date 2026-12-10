@@ -76,14 +76,53 @@ object PolicyEnforcer {
         }.onFailure { Log.e(TAG, "hideApplication($packageName): ${it.message}") }
     }
 
+    fun isTemporarilyUnlocked(context: Context): Boolean =
+        WorkWindowScheduler.isWindowActive(context) || EmergencyUnlockManager.isActive(context)
+
+    fun shouldEnforceStrictLock(context: Context): Boolean =
+        SecureStorage.isLockActive(context) && !isTemporarilyUnlocked(context)
+
     /**
      * Locked apps must disappear, not just turn grey. Some OEM launchers re-show a suspended app
-     * after a launcher restart, so on every sync re-hide any blocked app that is visible again.
+     * after a launcher restart, and a remote PC Play Store install could slip in if a broadcast
+     * was missed during Doze. On every sync:
+     *  1. Re-assert install restrictions (DISALLOW_INSTALL_APPS).
+     *  2. Sweep for any newly installed non-whitelisted apps and hide/suspend them.
+     *  3. Re-hide any blocked app that became visible again.
      */
     fun reassertHidden(context: Context) {
-        if (!SecureStorage.isLockActive(context) || WorkWindowScheduler.isWindowActive(context)) return
+        if (!shouldEnforceStrictLock(context)) return
         if (!requireDeviceOwner(context)) return
-        val blocked = SecureStorage.getBlockedPackages(context)
+
+        syncInstallRestriction(context)
+
+        val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES)
+        val blocked = SecureStorage.getBlockedPackages(context).toMutableSet()
+
+        // Sweep for any newly installed apps (e.g., pushed from PC Play Store) not yet in blocked
+        val launchIntent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+        val launchable = runCatching {
+            context.packageManager.queryIntentActivities(launchIntent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .toHashSet()
+        }.getOrElse { hashSetOf() }
+
+        val installed = runCatching {
+            context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        }.getOrElse { emptyList() }
+
+        val newlyFound = installed
+            .filter { isSafeToBlock(it, context.packageName, launchable) }
+            .map { it.packageName }
+            .filter { it !in whitelist && it !in blocked }
+
+        if (newlyFound.isNotEmpty()) {
+            Log.i(TAG, "reassertHidden: locking ${newlyFound.size} newly installed apps: $newlyFound")
+            blocked.addAll(newlyFound)
+            SecureStorage.setBlockedPackages(context, blocked)
+            suppressNotifications(context, newlyFound)
+        }
+
         var fixed = 0
         blocked.forEach { pkg ->
             runCatching {
@@ -95,6 +134,38 @@ object PolicyEnforcer {
             }
         }
         if (fixed > 0) Log.i(TAG, "reassertHidden: re-hid $fixed visible blocked apps.")
+    }
+
+    /**
+     * Immediately suspends, hides, and mutes a newly installed package (such as a remote PC
+     * Google Play Store install) whenever Focus Lock is strictly active.
+     */
+    fun lockNewlyInstalledPackageIfNeeded(context: Context, packageName: String) {
+        if (!shouldEnforceStrictLock(context)) return
+        if (!requireDeviceOwner(context)) return
+        if (packageName == context.packageName) return
+        if (packageName in SYSTEM_PACKAGE_DENYLIST) return
+        if (packageName.startsWith("com.android.internal") || packageName.startsWith("android.overlay")) return
+
+        val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES)
+        if (packageName in whitelist) return
+
+        val appInfo = runCatching {
+            context.packageManager.getApplicationInfo(packageName, 0)
+        }.getOrNull() ?: return
+
+        val isSystem = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+        if (isSystem) {
+            val hasLauncher = context.packageManager.getLaunchIntentForPackage(packageName) != null
+            if (!hasLauncher) return
+        }
+
+        Log.i(TAG, "Locking newly installed package during active Focus Lock: $packageName")
+        val updatedBlocked = SecureStorage.getBlockedPackages(context) + packageName
+        SecureStorage.setBlockedPackages(context, updatedBlocked)
+        suspendPackages(context, arrayOf(packageName))
+        hideApplication(context, packageName)
+        suppressNotifications(context, listOf(packageName))
     }
 
     fun unhideApplication(context: Context, packageName: String) {
@@ -265,16 +336,39 @@ object PolicyEnforcer {
     // ── Install restrictions ──────────────────────────────────────────────────
 
     /**
-     * Ensures sideloading and app installs are NEVER blocked by Device Owner policy.
+     * Blocks Play Store (including remote PC Google Play installs) and sideloading while
+     * Focus Lock is strictly active. FocusKiosk's own silent OTA updater temporarily lifts
+     * this right before committing its PackageInstaller session.
+     */
+    fun blockAppInstalls(context: Context) {
+        if (!requireDeviceOwner(context)) return
+        runCatching {
+            dpm(context).addUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_APPS)
+            dpm(context).addUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+            Log.i(TAG, "Install restrictions applied — Play Store & PC remote installs blocked.")
+        }.onFailure { Log.e(TAG, "blockAppInstalls: ${it.message}") }
+    }
+
+    /**
+     * Clears app install restrictions (used when unlocked, during Upload Window / Emergency Unlock,
+     * or right before FocusKiosk's own silent OTA update commits).
      */
     fun unblockAppInstalls(context: Context) {
         if (!requireDeviceOwner(context)) return
         runCatching {
-            dpm(context).setUninstallBlocked(admin(context), context.packageName, false)
             dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_APPS)
             dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-            Log.i(TAG, "Install restrictions cleared — sideloading, uninstalls and unknown sources unblocked.")
+            Log.i(TAG, "Install restrictions cleared — app installs unblocked.")
         }.onFailure { Log.e(TAG, "unblockAppInstalls: ${it.message}") }
+    }
+
+    /** Enforces or clears install restrictions based on whether Focus Lock is strictly active. */
+    fun syncInstallRestriction(context: Context) {
+        if (shouldEnforceStrictLock(context)) {
+            blockAppInstalls(context)
+        } else {
+            unblockAppInstalls(context)
+        }
     }
 
     /**
@@ -515,9 +609,9 @@ object PolicyEnforcer {
         SecureStorage.setBlockedPackages(context, toBlock.toSet())
 
         // 3. FAST-LOCK: Suspend and Hide all targeted packages.
-        // While the upload window is open the phone stays fully unlocked; the window's end re-runs this.
-        val isWindowActive = WorkWindowScheduler.isWindowActive(context)
-        val appsToSuspend = if (isWindowActive) emptyList() else toBlock
+        // While the upload window or emergency unlock is open the phone stays unlocked; closing re-runs this.
+        val isTempUnlocked = isTemporarilyUnlocked(context)
+        val appsToSuspend = if (isTempUnlocked) emptyList() else toBlock
         val safeToSuspend = appsToSuspend.toTypedArray()
         runCatching {
             val failed = dpm(context).setPackagesSuspended(admin(context), safeToSuspend, true)
@@ -534,8 +628,8 @@ object PolicyEnforcer {
         }
         Log.i(TAG, "Applied setApplicationHidden(true) to ${safeToSuspend.size} packages.")
 
-        // 5. Ensure sideloading and manual APK installs are NEVER blocked.
-        unblockAppInstalls(context)
+        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows.
+        if (isTempUnlocked) unblockAppInstalls(context) else blockAppInstalls(context)
 
         // 6. Prevent uninstalling the kiosk app.
         blockOwnUninstall(context)
@@ -545,7 +639,7 @@ object PolicyEnforcer {
         if (blockFactoryReset) disableFactoryReset(context)
 
         // 8. Enforce web filtering (browser URLBlocklist, Private DNS, and deep link interceptor)
-        if (!isWindowActive) enforceWebFiltering(context)
+        if (!isTempUnlocked) enforceWebFiltering(context)
 
         // 9. Silently grant media permissions for real-time adult media purge
         grantMediaPermissionsSilently(context)

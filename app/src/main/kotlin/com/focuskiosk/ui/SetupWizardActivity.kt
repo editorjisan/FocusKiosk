@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
@@ -81,8 +82,10 @@ open class SetupWizardActivity : AppCompatActivity() {
     private var heroProgress: IosProgressBar? = null
     private var windowStatusRow: IosRow? = null
     private var windowDoneRow: IosRow? = null
+    private var emergencyStatusRow: IosRow? = null
     private var lastWindowSync = 0L
     private var renderedWindowOpen = false
+    private var renderedEmergencyOpen = false
     private var renderedRinging = false
 
     private val ticker = object : Runnable {
@@ -140,15 +143,16 @@ open class SetupWizardActivity : AppCompatActivity() {
             triggerUpdateFlow()
         }
 
-        // Ensure sideloading and APK installs are never restricted
-        PolicyEnforcer.unblockAppInstalls(this)
+        // Enforce install restrictions if strictly locked; unblock otherwise
+        PolicyEnforcer.syncInstallRestriction(this)
         PolicyEnforcer.unrestrictSettingsSilently(this)
     }
 
     override fun onResume() {
         super.onResume()
         if (!::b.isInitialized) return
-        PolicyEnforcer.unblockAppInstalls(this)
+        com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
+        PolicyEnforcer.syncInstallRestriction(this)
         PolicyEnforcer.unrestrictSettingsSilently(this)
         render()
         handler.removeCallbacks(ticker)
@@ -226,8 +230,11 @@ open class SetupWizardActivity : AppCompatActivity() {
 
         val (isLocked, unlockAt) = readLockState()
         val now = System.currentTimeMillis()
+        com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
         val isWindowActive = WorkWindowScheduler.isWindowActive(this)
+        val isEmergencyActive = com.focuskiosk.policy.EmergencyUnlockManager.isActive(this)
         renderedWindowOpen = isWindowActive
+        renderedEmergencyOpen = isEmergencyActive
         renderedRinging = com.focuskiosk.policy.UploadWindowAlarmService.isRinging
 
         if (isLocked && unlockAt in 1..now) {
@@ -236,6 +243,8 @@ open class SetupWizardActivity : AppCompatActivity() {
             renderSetup()
         } else if (isWindowActive) {
             renderUploadWindowActive(unlockAt)
+        } else if (isEmergencyActive) {
+            renderEmergencyUnlockActive(unlockAt)
         } else if (isLocked && unlockAt > now) {
             renderLocked(unlockAt)
         } else {
@@ -251,6 +260,7 @@ open class SetupWizardActivity : AppCompatActivity() {
         heroProgress = null
         windowStatusRow = null
         windowDoneRow = null
+        emergencyStatusRow = null
     }
 
     private fun renderSetup() {
@@ -285,6 +295,31 @@ open class SetupWizardActivity : AppCompatActivity() {
         onTick()
     }
 
+    private fun renderEmergencyUnlockActive(unlockAt: Long) {
+        lockedUntil = unlockAt
+        resetLiveViews()
+        b.tvHeaderSubtitle.text = "Emergency Unlock is open for 5 minutes. Focus Lock returns automatically."
+        b.bottomBar.visibility = View.GONE
+        updateBottomPadding()
+
+        val endMs = com.focuskiosk.policy.EmergencyUnlockManager.endTimeMs(this)
+        val section = form.section(
+            "Emergency Unlock",
+            footer = "Hard limit: max 1 per day, 5 minutes. When the timer reaches 00:00, all apps lock again automatically."
+        )
+        emergencyStatusRow = section.row(
+            "Open Now",
+            subtitle = "Locks again at " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endMs)),
+            icon = R.drawable.ic_sym_lock,
+            iconColor = R.color.ios_orange
+        )
+        section.buttonRow("I'm Done — Lock Now", R.color.ios_red, center = true) { confirmEndEmergencyUnlock() }
+        addAlarmSection()
+        addPortalSection()
+        addUpdateSection()
+        onTick()
+    }
+
     private fun renderLocked(unlockAt: Long) {
         lockedUntil = unlockAt
         resetLiveViews()
@@ -294,6 +329,7 @@ open class SetupWizardActivity : AppCompatActivity() {
 
         addLockHero(unlockAt)
         addUploadWindowStatusSection()
+        addEmergencyUnlockSection()
         addAlarmSection()
         addPortalSection()
         addUpdateSection()
@@ -302,9 +338,25 @@ open class SetupWizardActivity : AppCompatActivity() {
 
     private fun onTick() {
         val now = System.currentTimeMillis()
+        // Emergency unlock expired while this screen is open: relock and redraw right away.
+        if (renderedEmergencyOpen) {
+            val endMs = com.focuskiosk.policy.EmergencyUnlockManager.endTimeMs(this)
+            if (!com.focuskiosk.policy.EmergencyUnlockManager.isActive(this) || (endMs in 1..now)) {
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this@SetupWizardActivity) }
+                    render()
+                }
+                return
+            }
+            emergencyStatusRow?.let { row ->
+                row.value = FocusFormat.countdown(endMs - now)
+                row.valueView.setTextColor(Ios.color(this, R.color.ios_orange))
+            }
+        }
         // Window opened/closed or upload alarm started/stopped while this screen is visible:
         // redraw so the phone shows "Open Now" and the "Stop Alarm" button right away.
         if (WorkWindowScheduler.isWindowActive(this) != renderedWindowOpen ||
+            com.focuskiosk.policy.EmergencyUnlockManager.isActive(this) != renderedEmergencyOpen ||
             com.focuskiosk.policy.UploadWindowAlarmService.isRinging != renderedRinging) {
             render()
             return
@@ -566,14 +618,75 @@ open class SetupWizardActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun addEmergencyUnlockSection() {
+        val canUse = com.focuskiosk.policy.EmergencyUnlockManager.canUseToday(this)
+        val section = form.section(
+            "Emergency Unlock",
+            footer = "For urgent verification codes or emergencies. Fixed limit: once per day for 5 minutes (cannot be changed). Auto-relocks when time is up."
+        )
+        if (canUse) {
+            section.row(
+                "5-Minute Emergency Unlock",
+                subtitle = "1 of 1 left today",
+                icon = R.drawable.ic_sym_bolt,
+                iconColor = R.color.ios_orange,
+                value = "Unlock",
+                chevron = true
+            ) { confirmStartEmergencyUnlock() }
+        } else {
+            section.row(
+                "5-Minute Emergency Unlock",
+                subtitle = "Resets tomorrow at 12:00 AM",
+                icon = R.drawable.ic_sym_bolt,
+                iconColor = R.color.ios_gray,
+                value = "Used today"
+            )
+        }
+    }
+
+    private fun confirmStartEmergencyUnlock() {
+        IosAlert(this)
+            .title("Use Today's Emergency Unlock?")
+            .message("All apps unlock for 5 minutes, then Focus Lock turns back on automatically.\n\nThis can only be used once per day and cannot be extended.")
+            .action("Cancel", IosAlert.Style.CANCEL)
+            .action("Unlock for 5 min", IosAlert.Style.DESTRUCTIVE) {
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        com.focuskiosk.policy.EmergencyUnlockManager.start(this@SetupWizardActivity)
+                    }
+                    if (ok) IosHud.show(this@SetupWizardActivity, "5 min unlock", R.drawable.ic_sym_bolt)
+                    render()
+                }
+            }
+            .show()
+    }
+
+    private fun confirmEndEmergencyUnlock() {
+        IosAlert(this)
+            .title("Lock Now?")
+            .message("Focus Lock turns back on right away. Today's emergency unlock has already been used.")
+            .action("Cancel", IosAlert.Style.CANCEL)
+            .action("Lock Now", IosAlert.Style.DESTRUCTIVE) {
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        com.focuskiosk.policy.EmergencyUnlockManager.end(this@SetupWizardActivity, manual = true)
+                    }
+                    IosHud.show(this@SetupWizardActivity, "Locked", R.drawable.ic_sym_lock)
+                    render()
+                }
+            }
+            .show()
+    }
+
     // ── Shared sections: alarms & PC portal ───────────────────────────────────
 
     private fun addAlarmSection() {
         val alarms = ExtremeAlarmManager.getAlarms(this)
         val next = ExtremeAlarmManager.nextAlarm(this)
+        val vol = AlarmStore.alarmVolumePercent(this)
         val footer = buildString {
             append(if (next != null) "Next alarm ${FocusFormat.dayAndTime(next.second)}. " else "No alarms are on. ")
-            append("Alarms ring at full volume and stop only with the 12-digit code from your PC.")
+            append("Alarms ring at ${vol}% volume (pinned) and stop only with the 12-digit code from your PC.")
         }
         val section = form.section("Alarms", footer = footer, action = "Add") {
             FocusSheets.alarmEditor(this, null) { render() }
@@ -584,7 +697,54 @@ open class SetupWizardActivity : AppCompatActivity() {
             })
         }
         alarms.forEach { section.addCustom(alarmRow(it)) }
+        section.addCustom(alarmVolumeRow(section, next))
         section.buttonRow("Test Alarm", icon = R.drawable.ic_sym_bolt, iconColor = R.color.ios_orange) { confirmTestAlarm() }
+    }
+
+    private fun alarmVolumeRow(section: IosSection, next: Pair<AlarmItem, Long>?): View {
+        val currentVol = AlarmStore.alarmVolumePercent(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ios.dp(context, 16f), Ios.dp(context, 12f), Ios.dp(context, 16f), Ios.dp(context, 12f))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = Ios.text(this, 17f, Ios.Weight.REGULAR, R.color.ios_label, "Alarm Volume").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val valueTv = Ios.text(this, 17f, Ios.Weight.REGULAR, R.color.ios_secondary_label, "$currentVol%").apply {
+            Ios.tabularDigits(this)
+        }
+        top.addView(title)
+        top.addView(valueTv)
+        container.addView(top)
+
+        val steps = (AlarmStore.MAX_VOLUME_PERCENT - AlarmStore.MIN_VOLUME_PERCENT) / 5
+        val seekBar = SeekBar(this).apply {
+            max = steps
+            progress = ((currentVol - AlarmStore.MIN_VOLUME_PERCENT) / 5).coerceIn(0, steps)
+            isEnabled = !AlarmStore.isRinging(this@SetupWizardActivity)
+            setPadding(0, Ios.dp(context, 8f), 0, Ios.dp(context, 2f))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val pct = AlarmStore.MIN_VOLUME_PERCENT + progress * 5
+                    valueTv.text = "$pct%"
+                    if (fromUser) {
+                        AlarmStore.setAlarmVolumePercent(this@SetupWizardActivity, pct)
+                        section.setFooter(buildString {
+                            append(if (next != null) "Next alarm ${FocusFormat.dayAndTime(next.second)}. " else "No alarms are on. ")
+                            append("Alarms ring at ${pct}% volume (pinned) and stop only with the 12-digit code from your PC.")
+                        })
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) { Ios.tick(this@apply) }
+            })
+        }
+        container.addView(seekBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return container
     }
 
     private fun alarmRow(alarm: AlarmItem): View {
@@ -649,9 +809,10 @@ open class SetupWizardActivity : AppCompatActivity() {
     }
 
     private fun confirmTestAlarm() {
+        val vol = AlarmStore.alarmVolumePercent(this)
         IosAlert(this)
             .title("Test Alarm")
-            .message("The alarm rings now at full volume. Its screen shows a one-time password: sign in with it on ${AlarmStore.PORTAL_URL_DISPLAY} from your PC, then type the code shown there.")
+            .message("The alarm rings now at ${vol}% volume. Its screen shows a one-time password: sign in with it on ${AlarmStore.PORTAL_URL_DISPLAY} from your PC, then type the code shown there.")
             .action("Cancel", IosAlert.Style.CANCEL)
             .action("Ring Now", IosAlert.Style.PREFERRED) {
                 ExtremeAlarmManager.startRinging(this, ExtremeAlarmActivity.TEST_ALARM_ID)
