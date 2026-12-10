@@ -1,8 +1,8 @@
 {
-  "versionCode": 48,
-  "versionName": "1.7.1",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.7.1/FocusKiosk.apk",
-  "sha256": "9b5dd07fa5af84918339fb9ef5002f44c224e2ef41332841138a4aace2d0ccaa",
-  "releaseNotes": "v1.7.1: upload window alarm rings reliably and unlocks all apps; locked apps fully hidden (not grey); clean reset on update.",
+  "versionCode": 49,
+  "versionName": "1.8.0",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.8.0/FocusKiosk.apk",
+  "sha256": "e741e571cf28b0f881a76d7d76c9cec25718317496f2b48bd3e163f4dc1171b1",
+  "releaseNotes": "v1.8.0: Double-lock blocks PC Google Play Store remote installs + auto-hides new apps; morning alarm defaults to 50% volume with 20%-100% slider; fixed 1/day 5-min Emergency Unlock with auto-relock.",
   "minSdkVersion": 28
 }
