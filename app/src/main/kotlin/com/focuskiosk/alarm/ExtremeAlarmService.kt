@@ -153,9 +153,11 @@ class ExtremeAlarmService : Service() {
             if (audio.isStreamMute(AudioManager.STREAM_ALARM)) {
                 audio.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_UNMUTE, 0)
             }
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            if (audio.getStreamVolume(AudioManager.STREAM_ALARM) < max) {
-                audio.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            val pct = AlarmStore.alarmVolumePercent(this)
+            val target = Math.round(max * pct / 100f).coerceIn(1, max)
+            if (audio.getStreamVolume(AudioManager.STREAM_ALARM) != target) {
+                audio.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
             }
         }
     }

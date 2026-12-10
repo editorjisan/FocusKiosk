@@ -98,6 +98,7 @@ class UpdateReceiver : BroadcastReceiver() {
             else -> {
                 val errorMsg = message ?: "Status $status"
                 Log.e(TAG, "Silent install failed! Status: $status, Message: $errorMsg, Session: $sessionId")
+                com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(context)
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     android.widget.Toast.makeText(
                         context,
