@@ -89,6 +89,10 @@ object SilentUpdateManager {
     // Configurable endpoint (GitHub release manifest, raw JSON gist, or custom server)
     var manifestUrl: String = "https://raw.githubusercontent.com/editorjisan/FocusKiosk/main/update_manifest.json"
 
+    // Companion EJ Outreach silent OTA (installed silently via FocusKiosk Device Owner privileges)
+    const val OUTREACH_PACKAGE = "com.editorjisan.outreach_engine"
+    var outreachManifestUrl: String = "https://raw.githubusercontent.com/editorjisan/outreach-mobile/main/update_manifest.json"
+
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
@@ -183,7 +187,8 @@ object SilentUpdateManager {
             Log.i(TAG, "Installed VersionCode: $currentVersionCode | Remote VersionCode: ${manifest.versionCode}")
 
             if (manifest.versionCode <= currentVersionCode) {
-                Log.i(TAG, "App is up to date (remote ${manifest.versionCode} <= current $currentVersionCode).")
+                Log.i(TAG, "FocusKiosk is up to date (remote ${manifest.versionCode} <= current $currentVersionCode). Checking EJ Outreach companion...")
+                checkAndInstallOutreachCompanion(appContext)
                 return@withContext true
             }
 
@@ -347,7 +352,13 @@ object SilentUpdateManager {
 
             if (manifest.versionCode <= currentVersionCode) {
                 withContext(Dispatchers.Main) {
-                    onProgress(100, "Already up to date (v${manifest.versionName}, Build ${manifest.versionCode}).")
+                    onProgress(10, "FocusKiosk v${manifest.versionName} is up to date. Checking EJ Outreach...")
+                }
+                val companionDone = checkAndInstallOutreachCompanionWithProgress(appContext, onProgress)
+                if (!companionDone) {
+                    withContext(Dispatchers.Main) {
+                        onProgress(100, "FocusKiosk v${manifest.versionName} & EJ Outreach are up to date.")
+                    }
                 }
                 return@withContext true
             }
@@ -392,6 +403,91 @@ object SilentUpdateManager {
         }
     }
 
+    private fun installedVersionCode(context: Context, pkg: String): Int {
+        return runCatching {
+            val info = context.packageManager.getPackageInfo(pkg, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt()
+            else @Suppress("DEPRECATION") info.versionCode
+        }.getOrDefault(0)
+    }
+
+    /**
+     * Silently checks & updates EJ Outreach (com.editorjisan.outreach_engine) from GitHub Releases
+     * using FocusKiosk's Device Owner PackageInstaller privileges — zero "Blocked by work policy".
+     */
+    suspend fun checkAndInstallOutreachCompanion(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        try {
+            val manifest = fetchRawManifest(outreachManifestUrl) ?: return@withContext false
+            val installed = installedVersionCode(appContext, OUTREACH_PACKAGE)
+            Log.i(TAG, "EJ Outreach Installed: $installed | Remote: ${manifest.versionCode}")
+            if (manifest.versionCode <= installed) return@withContext false
+
+            Log.i(TAG, "Downloading EJ Outreach v${manifest.versionName} from ${manifest.apkUrl}")
+            showUpdateNotification(appContext, "Updating EJ Outreach v${manifest.versionName}...", 0)
+            val apkFile = downloadApkWithProgress(appContext, manifest.apkUrl, manifest.versionCode, "EJOutreach") { pct ->
+                showUpdateNotification(appContext, "Downloading EJ Outreach ($pct%)...", pct)
+            }
+            if (apkFile == null) {
+                cancelUpdateNotification(appContext)
+                return@withContext false
+            }
+            if (manifest.sha256.isNotBlank() && !ApkVerifier.verify(apkFile, manifest.sha256, appContext, manifest.versionCode)) {
+                apkFile.delete()
+                cancelUpdateNotification(appContext)
+                return@withContext false
+            }
+            showUpdateNotification(appContext, "Installing EJ Outreach v${manifest.versionName}...", -1)
+            performSilentInstall(appContext, apkFile, OUTREACH_PACKAGE)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "EJ Outreach silent update error", e)
+            cancelUpdateNotification(appContext)
+            false
+        }
+    }
+
+    private suspend fun checkAndInstallOutreachCompanionWithProgress(
+        context: Context,
+        onProgress: (percent: Int, status: String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        try {
+            val manifest = fetchRawManifest(outreachManifestUrl) ?: return@withContext false
+            val installed = installedVersionCode(appContext, OUTREACH_PACKAGE)
+            if (manifest.versionCode <= installed) return@withContext false
+
+            withContext(Dispatchers.Main) {
+                onProgress(15, "Downloading EJ Outreach v${manifest.versionName}...")
+            }
+            val apkFile = downloadApkWithProgress(appContext, manifest.apkUrl, manifest.versionCode, "EJOutreach") { pct ->
+                CoroutineScope(Dispatchers.Main).launch {
+                    onProgress(pct, "Downloading EJ Outreach ($pct%)...")
+                }
+            }
+            if (apkFile == null) {
+                withContext(Dispatchers.Main) { onProgress(0, "EJ Outreach download failed.") }
+                return@withContext true
+            }
+            if (manifest.sha256.isNotBlank() && !ApkVerifier.verify(apkFile, manifest.sha256, appContext, manifest.versionCode)) {
+                apkFile.delete()
+                withContext(Dispatchers.Main) { onProgress(0, "EJ Outreach SHA-256 check failed.") }
+                return@withContext true
+            }
+            withContext(Dispatchers.Main) {
+                onProgress(95, "Installing EJ Outreach v${manifest.versionName} silently...")
+            }
+            performSilentInstall(appContext, apkFile, OUTREACH_PACKAGE)
+            withContext(Dispatchers.Main) {
+                onProgress(100, "EJ Outreach v${manifest.versionName} installed silently ✓")
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "EJ Outreach companion progress update error", e)
+            false
+        }
+    }
+
     private fun downloadApk(context: Context, apkUrl: String, versionCode: Int): File? {
         return downloadApkWithProgress(context, apkUrl, versionCode) { pct ->
             showUpdateNotification(context, "Downloading update ($pct%)...", pct)
@@ -402,6 +498,7 @@ object SilentUpdateManager {
         context: Context,
         apkUrl: String,
         versionCode: Int,
+        filePrefix: String = "FocusKiosk",
         onProgress: (Int) -> Unit
     ): File? {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -411,7 +508,7 @@ object SilentUpdateManager {
         }
 
         val targetDir = context.cacheDir
-        val targetFile = File(targetDir, "FocusKiosk_v${versionCode}.apk")
+        val targetFile = File(targetDir, "${filePrefix}_v${versionCode}.apk")
 
         try {
             var attempt = 0
@@ -489,9 +586,9 @@ object SilentUpdateManager {
     }
 
     /**
-     * Executes the PackageInstaller session flow.
+     * Executes the PackageInstaller session flow for FocusKiosk or a companion app.
      */
-    fun performSilentInstall(context: Context, apkFile: File) {
+    fun performSilentInstall(context: Context, apkFile: File, targetPackage: String = context.packageName) {
         require(apkFile.exists() && apkFile.length() > 0) { "APK file is missing or empty" }
 
         val packageInstaller = context.packageManager.packageInstaller
@@ -499,7 +596,7 @@ object SilentUpdateManager {
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL
         ).apply {
-            setAppPackageName(context.packageName)
+            setAppPackageName(targetPackage)
             setSize(apkFile.length())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 setInstallReason(PackageManager.INSTALL_REASON_POLICY)
@@ -522,10 +619,10 @@ object SilentUpdateManager {
         }.onFailure { Log.w(TAG, "Error cleaning up dangling sessions: ${it.message}") }
 
         val sessionId = packageInstaller.createSession(params)
-        Log.i(TAG, "Created PackageInstaller session ID: $sessionId")
+        Log.i(TAG, "Created PackageInstaller session ID: $sessionId for $targetPackage")
 
         packageInstaller.openSession(sessionId).use { session ->
-            session.openWrite("focuskiosk_update.apk", 0, apkFile.length()).use { outStream ->
+            session.openWrite("${targetPackage}_update.apk", 0, apkFile.length()).use { outStream ->
                 FileInputStream(apkFile).use { inStream ->
                     inStream.copyTo(outStream, 65536)
                 }
@@ -535,6 +632,7 @@ object SilentUpdateManager {
             val callbackIntent = Intent(context, UpdateReceiver::class.java).apply {
                 action = UpdateReceiver.ACTION_INSTALL_RESULT
                 putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
+                putExtra(UpdateReceiver.EXTRA_TARGET_PACKAGE, targetPackage)
             }
 
             val pendingIntent = PendingIntent.getBroadcast(
@@ -545,7 +643,7 @@ object SilentUpdateManager {
             )
 
             session.commit(pendingIntent.intentSender)
-            Log.i(TAG, "Committed silent install session for ${apkFile.name}")
+            Log.i(TAG, "Committed silent install session for ${apkFile.name} ($targetPackage)")
         }
     }
 

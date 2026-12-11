@@ -22,6 +22,7 @@ class UpdateReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_INSTALL_RESULT = "com.focuskiosk.updater.INSTALL_RESULT"
+        const val EXTRA_TARGET_PACKAGE  = "com.focuskiosk.updater.TARGET_PACKAGE"
         private const val TAG = "UpdateReceiver"
     }
 
@@ -70,16 +71,29 @@ class UpdateReceiver : BroadcastReceiver() {
 
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
+                val targetPkg = intent.getStringExtra(EXTRA_TARGET_PACKAGE) ?: context.packageName
                 Log.i(TAG, "=======================================================")
-                Log.i(TAG, "SILENT UPDATE SUCCESSFUL: Session $sessionId committed.")
+                Log.i(TAG, "SILENT UPDATE SUCCESSFUL: Session $sessionId ($targetPkg) committed.")
                 Log.i(TAG, "=======================================================")
                 cleanupCacheApks(context)
-                // Attempt to launch the updated app
-                runCatching {
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                SilentUpdateManager.cancelUpdateNotification(context)
+                com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(context)
+                if (targetPkg != context.packageName) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(
+                            context,
+                            "EJ Outreach updated silently ✓",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
-                    if (launchIntent != null) context.startActivity(launchIntent)
+                } else {
+                    // Attempt to launch FocusKiosk after self-update
+                    runCatching {
+                        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        }
+                        if (launchIntent != null) context.startActivity(launchIntent)
+                    }
                 }
             }
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
