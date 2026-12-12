@@ -76,6 +76,21 @@
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity android:name=".ui.SmsFilterActivity" android:exported="false" />
+        <activity
+            android:name=".ui.NotificationControlActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
+            android:name=".ui.AppNotificationDetailActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
+            android:name=".ui.NotificationLogActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.KeywordRulesActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- Optional HomeLauncherActivity kept as secondary without HOME category -->
         <activity

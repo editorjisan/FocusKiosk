@@ -277,13 +277,28 @@ object PolicyEnforcer {
      * Restores notifications for packages when Focus Mode unlocks.
      * 1. On Android 13+ (API 33+): Re-grants POST_NOTIFICATIONS runtime permission.
      * 2. On Android 9-12 (API 28-32): Restores AppOps OP_POST_NOTIFICATION to MODE_ALLOWED.
+     *
+     * Permanently muted apps (configured in Notification Control) are NEVER restored unless
+     * [forceIncludePermMuted] is explicitly true (when the user toggles the app back ON).
      */
-    fun restoreNotifications(context: Context, packages: List<String>) {
+    fun restoreNotifications(
+        context: Context,
+        packages: List<String>,
+        forceIncludePermMuted: Boolean = false
+    ) {
         if (!requireDeviceOwner(context) || packages.isEmpty()) return
+
+        val effectivePackages = if (forceIncludePermMuted) {
+            packages
+        } else {
+            val permMuted = SecureStorage.getPackageSet(context, SecureStorage.KEY_PERM_MUTED_NOTIF_APPS)
+            if (permMuted.isEmpty()) packages else packages.filterNot { it in permMuted }
+        }
+        if (effectivePackages.isEmpty()) return
 
         // 1. Android 13+ POST_NOTIFICATIONS runtime permission restoration
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            for (pkg in packages) {
+            for (pkg in effectivePackages) {
                 runCatching {
                     dpm(context).setPermissionGrantState(
                         admin(context),
@@ -293,7 +308,7 @@ object PolicyEnforcer {
                     )
                 }
             }
-            Log.i(TAG, "Granted POST_NOTIFICATIONS for ${packages.size} restored packages.")
+            Log.i(TAG, "Granted POST_NOTIFICATIONS for ${effectivePackages.size} restored packages.")
         }
 
         // 2. AppOpsManager OP_POST_NOTIFICATION (11) restoration for Android 9-12
@@ -307,14 +322,64 @@ object PolicyEnforcer {
                     String::class.java,
                     Int::class.javaPrimitiveType
                 )
-                for (pkg in packages) {
+                for (pkg in effectivePackages) {
                     runCatching {
                         val uid = context.packageManager.getPackageUid(pkg, 0)
                         setModeMethod.invoke(appOps, 11, uid, pkg, android.app.AppOpsManager.MODE_ALLOWED)
                     }
                 }
-                Log.i(TAG, "Restored AppOps OP_POST_NOTIFICATION=MODE_ALLOWED for ${packages.size} packages.")
+                Log.i(TAG, "Restored AppOps OP_POST_NOTIFICATION=MODE_ALLOWED for ${effectivePackages.size} packages.")
             }
+        }
+    }
+
+    /**
+     * Permanently blocks or restores OS-level notifications for a single app via Device Owner
+     * (survives reboot and Focus Lock expiry; only FocusKiosk's toggle re-enables it).
+     */
+    fun applyPermanentNotificationMute(context: Context, packageName: String, muted: Boolean) {
+        applyPermanentNotificationMutes(context, listOf(packageName), muted)
+    }
+
+    fun applyPermanentNotificationMutes(context: Context, packages: List<String>, muted: Boolean) {
+        if (!requireDeviceOwner(context) || packages.isEmpty()) return
+        if (muted) {
+            val safeTargets = packages.filterNot {
+                it == context.packageName ||
+                    it == OUTREACH_ENGINE_PACKAGE ||
+                    com.focuskiosk.notifications.NotificationRuleEngine.isProtectedApp(it)
+            }
+            if (safeTargets.isEmpty()) return
+            suppressNotifications(context, safeTargets)
+            FocusNotificationService.purgePackages(safeTargets)
+            Log.i(TAG, "Applied permanent OS-level notification block to ${safeTargets.size} apps.")
+        } else {
+            val strictLocked = shouldEnforceStrictLock(context)
+            val focusBlocked = if (strictLocked) SecureStorage.getBlockedPackages(context) else emptySet()
+            val canRestore = packages.filterNot { it in focusBlocked }
+            if (canRestore.isNotEmpty()) {
+                restoreNotifications(context, canRestore, forceIncludePermMuted = true)
+            }
+            Log.i(TAG, "Lifted permanent OS-level notification block for ${canRestore.size}/${packages.size} apps.")
+        }
+    }
+
+    /**
+     * Re-enforces permanently OS-muted apps and ensures NotificationListenerService stays bound.
+     * Called on boot, unlock/watchdog, and listener connect.
+     */
+    fun reassertPermanentNotificationMutes(context: Context) {
+        if (!requireDeviceOwner(context)) return
+        enableNotificationListenerSilently(context)
+        val permMuted = SecureStorage.getPackageSet(context, SecureStorage.KEY_PERM_MUTED_NOTIF_APPS)
+            .filterNot {
+                it == context.packageName ||
+                    it == OUTREACH_ENGINE_PACKAGE ||
+                    com.focuskiosk.notifications.NotificationRuleEngine.isProtectedApp(it)
+            }
+        if (permMuted.isNotEmpty()) {
+            suppressNotifications(context, permMuted)
+            FocusNotificationService.purgePackages(permMuted)
         }
     }
 
