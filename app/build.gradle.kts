@@ -12,8 +12,8 @@ android {
         applicationId = "com.focuskiosk"
         minSdk = 28
         targetSdk = 34
-        versionCode = 51
-        versionName = "1.9.0"
+        versionCode = 52
+        versionName = "1.10.0"
     }
 
     signingConfigs {

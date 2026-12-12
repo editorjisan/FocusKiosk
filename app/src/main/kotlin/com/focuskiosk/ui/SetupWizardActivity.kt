@@ -869,7 +869,8 @@ open class SetupWizardActivity : AppCompatActivity() {
             com.focuskiosk.updater.SilentUpdateManager.checkAndInstallUpdateWithProgress(this@SetupWizardActivity) { percent, status ->
                 val failed = status.startsWith("Failed") || status.contains("failed", ignoreCase = true) || status.startsWith("Update error")
                 when {
-                    status.startsWith("Already") -> setUpdateState("Up to Date", null)
+                    status.startsWith("Already") || status.contains("are up to date", ignoreCase = true) -> setUpdateState("Up to Date", null)
+                    status.contains("installed silently", ignoreCase = true) -> setUpdateState("Updated ✓", status)
                     failed -> setUpdateState("Try Again", when {
                         status.contains("manifest", ignoreCase = true) -> "Couldn't reach GitHub — check internet"
                         status.contains("download", ignoreCase = true) -> "Download failed — try again on Wi-Fi"
@@ -877,7 +878,8 @@ open class SetupWizardActivity : AppCompatActivity() {
                         else -> status.removePrefix("Update error: ").take(60)
                     })
                     status.startsWith("New version") -> setUpdateState("Downloading…", status.substringBefore(" found").removePrefix("New version ") + " available")
-                    status.startsWith("Downloading") -> setUpdateState("$percent%", "Downloading update")
+                    status.contains("Checking EJ Outreach", ignoreCase = true) -> setUpdateState("Checking…", "Checking EJ Outreach")
+                    status.startsWith("Downloading") -> setUpdateState("$percent%", status.removeSuffix("..."))
                     status.startsWith("Installing") -> setUpdateState("Installing…", "The app restarts by itself")
                     status.startsWith("Installation") -> setUpdateState("Restarting…", "The app restarts by itself")
                 }

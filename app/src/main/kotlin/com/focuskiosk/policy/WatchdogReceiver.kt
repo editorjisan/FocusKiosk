@@ -34,6 +34,9 @@ class WatchdogReceiver : BroadcastReceiver() {
                 WorkWindowScheduler.checkAndSyncWindow(context)
                 PolicyEnforcer.reassertHidden(context)
                 PolicyEnforcer.reassertPermanentNotificationMutes(context)
+                if (!PolicyEnforcer.shouldEnforceStrictLock(context)) {
+                    PolicyEnforcer.enforcePermanentAdultShield(context)
+                }
                 EngineGuardian.kick(context)
             }
             else -> {

@@ -22,6 +22,11 @@ class OtaAlarmReceiver : BroadcastReceiver() {
         private const val INTERVAL_MS = 20 * 60 * 1000L // 20 minutes (battery and CPU friendly)
 
         fun schedule(context: Context) {
+            // Background OTA polling disabled — manual-only updates via "Software Update".
+            cancel(context)
+        }
+
+        fun cancel(context: Context) {
             runCatching {
                 val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                 val intent = Intent(context, OtaAlarmReceiver::class.java).apply {
@@ -32,39 +37,21 @@ class OtaAlarmReceiver : BroadcastReceiver() {
                     context,
                     2001,
                     intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
                 )
-                val triggerAt = System.currentTimeMillis() + INTERVAL_MS
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC, triggerAt, pi)
-                } else {
-                    am.set(AlarmManager.RTC, triggerAt, pi)
+                if (pi != null) {
+                    am.cancel(pi)
+                    pi.cancel()
+                    Log.i(TAG, "Cancelled legacy background OTA alarm.")
                 }
-                Log.d(TAG, "Scheduled next background OTA check in 20 minutes.")
-            }.onFailure { Log.w(TAG, "Failed to schedule OtaAlarm: ${it.message}") }
+            }.onFailure { Log.w(TAG, "Failed to cancel OtaAlarm: ${it.message}") }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         // 1. Fail-safe: check if lock timer expired
         com.focuskiosk.policy.KioskRestoreManager.checkAndRestoreIfExpired(context)
-
-        // 2. Trigger background update check only if network is available
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        val hasNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val net = cm?.activeNetwork
-            val caps = cm?.getNetworkCapabilities(net)
-            caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        } else {
-            @Suppress("DEPRECATION")
-            cm?.activeNetworkInfo?.isConnected == true
-        }
-
-        if (hasNetwork) {
-            SilentUpdateManager.triggerImmediateCheck(context)
-        }
-
-        // 3. Reschedule next check
-        schedule(context)
+        // 2. Background OTA checks are disabled; cancel any lingering alarm
+        cancel(context)
     }
 }

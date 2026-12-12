@@ -68,10 +68,12 @@ class FocusKioskApp : Application(), Configuration.Provider {
         com.focuskiosk.media.RealtimeMediaObserverService.start(this)
         com.focuskiosk.updater.MediaPurgeWorker.schedule(this)
 
-        // 4. If lock active, re-enforce web filtering & install block (except while temporarily unlocked)
+        // 4. Always keep 24/7 PureGuard Adult Shield active; add strict social & install locks when locked
         if (com.focuskiosk.policy.PolicyEnforcer.shouldEnforceStrictLock(this)) {
             com.focuskiosk.policy.PolicyEnforcer.enforceWebFiltering(this)
             com.focuskiosk.policy.PolicyEnforcer.blockAppInstalls(this)
+        } else {
+            com.focuskiosk.policy.PolicyEnforcer.enforcePermanentAdultShield(this)
         }
 
         // 4a. One-time 2-hour USB debugging window (v1.6.0), closes itself afterwards
@@ -87,8 +89,8 @@ class FocusKioskApp : Application(), Configuration.Provider {
         // 5. Keep the next alarm armed
         com.focuskiosk.alarm.ExtremeAlarmManager.scheduleNext(this)
 
-        // 6. Schedule and trigger silent OTA auto-update engine
-        com.focuskiosk.updater.SilentUpdateManager.schedulePeriodicCheck(this)
-        com.focuskiosk.updater.SilentUpdateManager.triggerImmediateCheck(this)
+        // 6. Manual-only OTA updates: cancel any legacy background alarm/WorkManager checks.
+        // Updates now only check when the user explicitly taps "Software Update".
+        com.focuskiosk.updater.SilentUpdateManager.cancelBackgroundChecks(this)
     }
 }

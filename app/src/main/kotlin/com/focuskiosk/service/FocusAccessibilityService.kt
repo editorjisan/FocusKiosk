@@ -2,6 +2,7 @@ package com.focuskiosk.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -9,7 +10,9 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.focuskiosk.policy.PolicyEnforcer
+import com.focuskiosk.shield.PureGuardEngine
 import com.focuskiosk.storage.SecureStorage
+import com.focuskiosk.ui.PureGuardBlockActivity
 
 /**
  * FocusAccessibilityService
@@ -23,6 +26,39 @@ class FocusAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "FocusAccessibility"
         private var lastActionTimestamp = 0L
+        private var lastPureGuardScanTimestamp = 0L
+        private var lastPureGuardBlockTimestamp = 0L
+
+        private val PUREGUARD_IGNORED_PACKAGES = setOf(
+            "com.focuskiosk",
+            "com.android.systemui",
+            "com.android.settings",
+            "com.android.phone",
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.android.inputmethod.latin",
+            "com.google.android.inputmethod.latin"
+        )
+
+        private val PUREGUARD_SEARCH_APPS = setOf(
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.youtube",
+            "com.reddit.frontpage",
+            "com.twitter.android",
+            "org.telegram.messenger",
+            "org.telegram.messenger.web",
+            "com.instagram.android",
+            "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill",
+            "com.android.vending",
+            "com.duckduckgo.mobile.android",
+            "com.ecosia.android",
+            "com.yandex.browser",
+            "com.UCMobile.intl",
+            "org.mozilla.focus",
+            "com.kiwibrowser.browser",
+            "com.vivaldi.browser"
+        )
 
         private val PROHIBITED_DOMAINS = listOf(
             "facebook.com",
@@ -99,6 +135,14 @@ class FocusAccessibilityService : AccessibilityService() {
             }
             disableSelf()
             return
+        }
+
+        // 0.5. PureGuard 24/7 Embedded Adult & Explicit-Search Shield
+        // Runs 24/7 even when Focus Lock is OFF, during Upload Window, or during Emergency Unlock.
+        if (pkg !in PUREGUARD_IGNORED_PACKAGES) {
+            if (checkPureGuard24x7(event, pkg)) {
+                return
+            }
         }
 
         // 1. Zero-Tolerance Blocked App Trap: Blocks access via notification taps, deep links, or recents
@@ -201,6 +245,111 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         } finally {
             runCatching { rootNode.recycle() }
+        }
+    }
+
+    /**
+     * 24/7 PureGuard real-time protection across all browsers, search bars, and apps.
+     * Returns true if explicit content/search was intercepted and dismissed.
+     */
+    private fun checkPureGuard24x7(event: AccessibilityEvent, pkg: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastPureGuardBlockTimestamp < 900L) return false
+
+        // A. Fast path: inspect text being typed right now (any search box / URL bar in any app)
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            val typed = event.text?.joinToString(" ") ?: ""
+            if (typed.length >= 3) {
+                val hit = PureGuardEngine.inspect(typed)
+                if (hit.blocked) {
+                    triggerPureGuardBlock(pkg, hit.reason)
+                    return true
+                }
+            }
+        }
+
+        // B. Window/content scan for browsers, search apps, and in-app webviews (throttled to 250ms)
+        val isMonitoredApp = pkg in BROWSER_PACKAGES || pkg in PUREGUARD_SEARCH_APPS ||
+            pkg.contains("browser", ignoreCase = true) || pkg.contains("chrome", ignoreCase = true) ||
+            pkg.contains("search", ignoreCase = true) ||
+            (event.className?.toString()?.contains("WebView", ignoreCase = true) == true) ||
+            (event.className?.toString()?.contains("Browser", ignoreCase = true) == true)
+
+        if (!isMonitoredApp) return false
+        if (now - lastPureGuardScanTimestamp < 250L) return false
+        lastPureGuardScanTimestamp = now
+
+        val rootNode = rootInActiveWindow ?: return false
+        return try {
+            val hitReason = scanNodeTreeForPureGuard(rootNode, maxNodes = 80)
+            if (hitReason != null) {
+                triggerPureGuardBlock(pkg, hitReason)
+                true
+            } else {
+                false
+            }
+        } finally {
+            runCatching { rootNode.recycle() }
+        }
+    }
+
+    private fun scanNodeTreeForPureGuard(root: AccessibilityNodeInfo, maxNodes: Int): String? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+
+        while (queue.isNotEmpty() && visited < maxNodes) {
+            val node = queue.removeFirst()
+            visited++
+            try {
+                val text = node.text?.toString()
+                if (!text.isNullOrBlank() && text.length in 3..500) {
+                    val res = PureGuardEngine.inspect(text)
+                    if (res.blocked) return res.reason
+                }
+                val desc = node.contentDescription?.toString()
+                if (!desc.isNullOrBlank() && desc.length in 3..500) {
+                    val res = PureGuardEngine.inspect(desc)
+                    if (res.blocked) return res.reason
+                }
+                val childCount = node.childCount
+                for (i in 0 until childCount) {
+                    if (visited + queue.size >= maxNodes) break
+                    node.getChild(i)?.let { queue.add(it) }
+                }
+            } finally {
+                if (node !== root) runCatching { node.recycle() }
+            }
+        }
+        while (queue.isNotEmpty()) {
+            val leftover = queue.removeFirst()
+            if (leftover !== root) runCatching { leftover.recycle() }
+        }
+        return null
+    }
+
+    private fun triggerPureGuardBlock(pkg: String, reason: String) {
+        lastPureGuardBlockTimestamp = System.currentTimeMillis()
+        Log.w(TAG, "PUREGUARD BLOCKED [$reason] in $pkg")
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        mainHandler.post {
+            runCatching {
+                val intent = Intent(applicationContext, PureGuardBlockActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                    )
+                }
+                startActivity(intent)
+            }.onFailure {
+                Toast.makeText(
+                    applicationContext,
+                    "PureGuard: এই কন্টেন্ট ব্লক করা হয়েছে।",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
