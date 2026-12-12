@@ -146,6 +146,7 @@ open class SetupWizardActivity : AppCompatActivity() {
         // Enforce install restrictions if strictly locked; unblock otherwise
         PolicyEnforcer.syncInstallRestriction(this)
         PolicyEnforcer.unrestrictSettingsSilently(this)
+        PolicyEnforcer.reassertPermanentNotificationMutes(this)
     }
 
     override fun onResume() {
@@ -273,7 +274,7 @@ open class SetupWizardActivity : AppCompatActivity() {
         addUpdateSection()
         addFocusSetupSection()
         addUploadWindowSetupSection()
-        addSmsFilterSection()
+        addNotificationControlSection()
         addProtectionSection()
         addAlarmSection()
         addPortalSection()
@@ -289,6 +290,7 @@ open class SetupWizardActivity : AppCompatActivity() {
         // Window open: only status + "Lock Now". No settings and no reset here, so the window
         // can't be stretched or turned into a permanent unlock.
         addUploadWindowStatusSection()
+        addNotificationControlSection()
         addAlarmSection()
         addPortalSection()
         addUpdateSection()
@@ -314,6 +316,7 @@ open class SetupWizardActivity : AppCompatActivity() {
             iconColor = R.color.ios_orange
         )
         section.buttonRow("I'm Done — Lock Now", R.color.ios_red, center = true) { confirmEndEmergencyUnlock() }
+        addNotificationControlSection()
         addAlarmSection()
         addPortalSection()
         addUpdateSection()
@@ -330,6 +333,7 @@ open class SetupWizardActivity : AppCompatActivity() {
         addLockHero(unlockAt)
         addUploadWindowStatusSection()
         addEmergencyUnlockSection()
+        addNotificationControlSection()
         addAlarmSection()
         addPortalSection()
         addUpdateSection()
@@ -495,13 +499,30 @@ open class SetupWizardActivity : AppCompatActivity() {
         footer()
     }
 
-    private fun addSmsFilterSection() {
-        val section = form.section("Messages")
-        section.row("Messages Filter", icon = R.drawable.ic_sym_apps, iconColor = R.color.ios_orange,
-            value = if (com.focuskiosk.sms.SmsFilter.isEnabled(this)) "On" else "Off", chevron = true) {
-            startActivity(Intent(this, SmsFilterActivity::class.java))
+    private fun addNotificationControlSection() {
+        val masterOn = com.focuskiosk.notifications.NotificationControlStore.isMasterFilterEnabled(this)
+        val mutedApps = com.focuskiosk.notifications.NotificationControlStore.getPermanentlyMutedApps(this).size
+        val blocked7d = com.focuskiosk.notifications.NotificationControlStore.getBlockedCount7d(this)
+        val subtitle = buildList {
+            if (mutedApps > 0) add("$mutedApps app${if (mutedApps == 1) "" else "s"} blocked in OS")
+            if (blocked7d > 0) add("$blocked7d promo${if (blocked7d == 1) "" else "s"} hidden (7d)")
+            if (isEmpty()) add(if (masterOn) "Smart promo shield active" else "Smart filter paused")
+        }.joinToString(" · ")
+
+        val section = form.section("Notifications")
+        section.row(
+            "Notification Control",
+            subtitle = subtitle,
+            icon = R.drawable.ic_sym_bell,
+            iconColor = R.color.ios_red,
+            value = if (masterOn) "On" else "Paused",
+            chevron = true
+        ) {
+            startActivity(Intent(this, NotificationControlActivity::class.java))
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.ios_push_in, R.anim.ios_push_out)
         }
-        section.setFooter("Hide promotional SMS (GP, Robi offers) but keep OTP, bKash and bank messages. Pick senders one by one.")
+        section.setFooter("Block apps permanently inside Android Settings, auto-hide promotional Gmail, SMS and app offers, and pick senders one by one — works 24/7.")
     }
 
     private fun addProtectionSection() {

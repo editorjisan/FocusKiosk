@@ -58,6 +58,9 @@ object SecureStorage {
     const val KEY_EMERGENCY_UNLOCK_ACTIVE   = "emergency_unlock_active"
     const val KEY_EMERGENCY_UNLOCK_END_MS   = "emergency_unlock_end_ms"
     const val KEY_EMERGENCY_UNLOCK_LAST_DAY = "emergency_unlock_last_day" // YYYY-MM-DD local date
+
+    // ── Permanent OS-Level Notification Mute (survives Focus Lock & reboot) ─
+    const val KEY_PERM_MUTED_NOTIF_APPS     = "perm_muted_notif_apps"
     // ─────────────────────────────────────────────────────────────────────────
 
     // ── Legacy (pre-1.5) alarm keys — alarms now live in alarm.AlarmStore ──────

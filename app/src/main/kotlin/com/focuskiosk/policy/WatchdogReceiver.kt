@@ -33,6 +33,7 @@ class WatchdogReceiver : BroadcastReceiver() {
                 EmergencyUnlockManager.checkAndSync(context)
                 WorkWindowScheduler.checkAndSyncWindow(context)
                 PolicyEnforcer.reassertHidden(context)
+                PolicyEnforcer.reassertPermanentNotificationMutes(context)
                 EngineGuardian.kick(context)
             }
             else -> {
@@ -40,6 +41,7 @@ class WatchdogReceiver : BroadcastReceiver() {
                 EmergencyUnlockManager.checkAndSync(context)
                 WorkWindowScheduler.checkAndSyncWindow(context)
                 PolicyEnforcer.reassertHidden(context)
+                PolicyEnforcer.reassertPermanentNotificationMutes(context)
             }
         }
     }
