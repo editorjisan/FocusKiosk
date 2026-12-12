@@ -99,6 +99,15 @@
             android:launchMode="singleTask"
             android:screenOrientation="portrait" />
 
+        <!-- 24/7 PUREGUARD BLOCK RECOVERY SCREEN -->
+        <activity
+            android:name=".ui.PureGuardBlockActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:screenOrientation="portrait" />
+
         <!-- BLOCKED URL INTERCEPTOR (Deep-Link Blackhole) -->
         <activity
             android:name=".ui.BlockedUrlActivity"

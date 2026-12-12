@@ -103,34 +103,26 @@ object SilentUpdateManager {
         .build()
 
     /**
-     * Enqueues periodic WorkManager job to check for updates every [intervalHours].
+     * Cancels all background OTA polling (AlarmManager + WorkManager).
+     * Updates are strictly manual via the "Software Update" button.
+     */
+    fun cancelBackgroundChecks(context: Context) {
+        val appContext = context.applicationContext
+        OtaAlarmReceiver.cancel(appContext)
+        runCatching {
+            val wm = WorkManager.getInstance(appContext)
+            wm.cancelUniqueWork(UPDATE_WORK_NAME)
+            wm.cancelUniqueWork("focus_kiosk_ota_update")
+        }
+        cancelUpdateNotification(appContext)
+        Log.i(TAG, "Background OTA checks disabled (manual-only mode).")
+    }
+
+    /**
+     * Kept for API compatibility; background polling is disabled so this cancels any scheduled jobs.
      */
     fun schedulePeriodicCheck(context: Context, intervalHours: Long = DEFAULT_INTERVAL_HOURS) {
-        val appContext = context.applicationContext
-
-        // 1. Hardware-backed AlarmManager recurring check every 2 minutes
-        OtaAlarmReceiver.schedule(appContext)
-
-        // 2. Periodic WorkManager backup
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-        val request = PeriodicWorkRequestBuilder<SilentUpdateWorker>(intervalHours, TimeUnit.HOURS)
-            .setConstraints(constraints)
-            .setBackoffCriteria(
-                BackoffPolicy.EXPONENTIAL,
-                WorkRequest.MIN_BACKOFF_MILLIS,
-                TimeUnit.MILLISECONDS
-            )
-            .build()
-
-        WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
-            UPDATE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request
-        )
-        Log.i(TAG, "Silent OTA update worker and hardware alarm scheduled.")
+        cancelBackgroundChecks(context)
     }
 
     @Volatile private var isUpdating = false

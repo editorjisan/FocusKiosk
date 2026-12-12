@@ -813,19 +813,73 @@ object PolicyEnforcer {
         "redtube.com", "www.redtube.com", "youporn.com", "onlyfans.com"
     )
 
-    fun enforceWebFiltering(context: Context) {
+    /**
+     * 24/7 Permanent OS-Level Adult Shield (embedded PureGuard).
+     * Active ALWAYS — even when Focus Lock is OFF, during Upload Window, or Emergency Unlock.
+     *  1. Pins system Private DNS to Cloudflare Family (family.cloudflare-dns.com)
+     *  2. Applies Managed Browser policies: adult URLBlocklist + ForceGoogleSafeSearch + Disable Incognito
+     *  3. Registers persistent deep-link blackhole for adult hosts
+     */
+    fun enforcePermanentAdultShield(context: Context) {
         if (!requireDeviceOwner(context)) return
 
-        // 1. Managed Browser URLBlocklist
         val restrictions = Bundle().apply {
-            putStringArray("URLBlocklist", BLOCKED_URL_PATTERNS)
+            putStringArray("URLBlocklist", com.focuskiosk.shield.PureGuardEngine.ADULT_URL_PATTERNS)
+            putBoolean("ForceGoogleSafeSearch", true)
+            putInt("IncognitoModeAvailability", 1) // 1 = Incognito mode disabled
         }
         MANAGED_BROWSERS.forEach { pkg ->
             runCatching {
                 dpm(context).setApplicationRestrictions(admin(context), pkg, restrictions)
             }
         }
-        Log.i(TAG, "Applied URLBlocklist restrictions to ${MANAGED_BROWSERS.size} browsers.")
+
+        // Pin Private DNS to Cloudflare Family (blocks adult & malware domains system-wide)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val res = dpm(context).setGlobalPrivateDnsModeSpecifiedHost(admin(context), "family.cloudflare-dns.com")
+                Log.i(TAG, "PureGuard 24/7 Private DNS -> family.cloudflare-dns.com (result=$res)")
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                dpm(context).setGlobalSetting(admin(context), "private_dns_mode", "hostname")
+                dpm(context).setGlobalSetting(admin(context), "private_dns_specifier", "family.cloudflare-dns.com")
+            }
+            Unit
+        }.onFailure { Log.w(TAG, "Failed setting PureGuard Private DNS: ${it.message}") }
+
+        // Deep-link blackhole for adult hosts
+        runCatching {
+            val blockedComponent = ComponentName(context, "com.focuskiosk.ui.BlockedUrlActivity")
+            com.focuskiosk.shield.PureGuardEngine.ADULT_DEEP_LINK_HOSTS.take(60).forEach { host ->
+                val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addDataScheme("http")
+                    addDataScheme("https")
+                    addDataAuthority(host, null)
+                }
+                dpm(context).addPersistentPreferredActivity(admin(context), filter, blockedComponent)
+            }
+        }.onFailure { Log.w(TAG, "Failed adding adult deep-link blackhole: ${it.message}") }
+    }
+
+    fun enforceWebFiltering(context: Context) {
+        if (!requireDeviceOwner(context)) return
+
+        // 1. Managed Browser URLBlocklist (Social Media + 24/7 Adult Shield + SafeSearch + No Incognito)
+        val combinedBlocklist = (BLOCKED_URL_PATTERNS.toList() + com.focuskiosk.shield.PureGuardEngine.ADULT_URL_PATTERNS.toList())
+            .distinct()
+            .toTypedArray()
+        val restrictions = Bundle().apply {
+            putStringArray("URLBlocklist", combinedBlocklist)
+            putBoolean("ForceGoogleSafeSearch", true)
+            putInt("IncognitoModeAvailability", 1)
+        }
+        MANAGED_BROWSERS.forEach { pkg ->
+            runCatching {
+                dpm(context).setApplicationRestrictions(admin(context), pkg, restrictions)
+            }
+        }
+        Log.i(TAG, "Applied URLBlocklist (${combinedBlocklist.size} patterns) + SafeSearch to ${MANAGED_BROWSERS.size} browsers.")
 
         // 2. Private DNS (Cloudflare Family adult & malware blocking)
         runCatching {
@@ -864,28 +918,13 @@ object PolicyEnforcer {
     fun clearWebFiltering(context: Context) {
         if (!requireDeviceOwner(context)) return
 
-        // 1. Clear browser restrictions
-        MANAGED_BROWSERS.forEach { pkg ->
-            runCatching {
-                dpm(context).setApplicationRestrictions(admin(context), pkg, Bundle.EMPTY)
-            }
-        }
-
-        // 2. Clear persistent preferred activities for our package
+        // Clear Focus-Mode social media deep-link traps, then immediately re-assert 24/7 Adult Shield
+        // so social apps work when unlocked while adult blocking + SafeSearch + Family DNS NEVER turn off.
         runCatching {
             dpm(context).clearPackagePersistentPreferredActivities(admin(context), context.packageName)
         }
-
-        // 3. Restore Private DNS to opportunistic / default
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                dpm(context).setGlobalPrivateDnsModeOpportunistic(admin(context))
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                dpm(context).setGlobalSetting(admin(context), "private_dns_mode", "opportunistic")
-            }
-            Unit
-        }
-        Log.i(TAG, "Cleared web filtering and restored private DNS settings.")
+        enforcePermanentAdultShield(context)
+        Log.i(TAG, "Cleared social web filtering; 24/7 PureGuard Adult Shield remains active.")
     }
 
     fun grantMediaPermissionsSilently(context: Context) {
