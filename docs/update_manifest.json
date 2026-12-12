@@ -1,8 +1,8 @@
 {
-  "versionCode": 50,
-  "versionName": "1.8.1",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.8.1/FocusKiosk.apk",
-  "sha256": "1214b146e155cf79ecf0431f6801d296cd1748d9570b07b2b0f92e910086d873",
-  "releaseNotes": "v1.8.1: Zero-touch silent OTA auto-updater for EJ Outreach companion app (com.editorjisan.outreach_engine) via Device Owner PackageInstaller — no Blocked by work policy prompts.",
+  "versionCode": 51,
+  "versionName": "1.9.0",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.9.0/FocusKiosk.apk",
+  "sha256": "c7839a13ce65ee4e0dd6f84c7f55194812ab1603755a5112a0cf74f4694528d3",
+  "releaseNotes": "v1.9.0: Unified 24/7 Notification Control (Apple iOS Settings UI) — permanent OS-level hard app blocking, Smart Promo Shield with auto-learning across Gmail/SMS/all open apps, per-sender ON/OFF controls, custom Block/Allow keywords, OTP & Bank Safety Shield, and 7-day Blocked & Recent activity log.",
   "minSdkVersion": 28
 }
