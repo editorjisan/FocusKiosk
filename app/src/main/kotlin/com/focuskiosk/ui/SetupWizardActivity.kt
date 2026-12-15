@@ -300,14 +300,14 @@ open class SetupWizardActivity : AppCompatActivity() {
     private fun renderEmergencyUnlockActive(unlockAt: Long) {
         lockedUntil = unlockAt
         resetLiveViews()
-        b.tvHeaderSubtitle.text = "Emergency Unlock is open for 5 minutes. Focus Lock returns automatically."
+        b.tvHeaderSubtitle.text = "Temporary Unlock is open. Focus Lock returns automatically."
         b.bottomBar.visibility = View.GONE
         updateBottomPadding()
 
         val endMs = com.focuskiosk.policy.EmergencyUnlockManager.endTimeMs(this)
         val section = form.section(
-            "Emergency Unlock",
-            footer = "Hard limit: max 1 per day, 5 minutes. When the timer reaches 00:00, all apps lock again automatically."
+            "Temporary Unlock",
+            footer = "When the timer reaches 00:00, all apps lock again automatically."
         )
         emergencyStatusRow = section.row(
             "Open Now",

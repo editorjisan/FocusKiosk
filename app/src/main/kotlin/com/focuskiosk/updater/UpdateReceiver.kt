@@ -50,12 +50,11 @@ class UpdateReceiver : BroadcastReceiver() {
             Log.i(TAG, "ACTION_MY_PACKAGE_REPLACED received — app has been upgraded in the background!")
             cleanupCacheApks(context)
 
-            // Emergency Unlock Maintenance: restore all apps so the user can perform maintenance/setup
-            Log.i(TAG, "Emergency unlock upgrade: restoring all apps and resetting all windows/locks.")
-            com.focuskiosk.policy.KioskRestoreManager.restoreAllApps(context, launchMain = false)
-            com.focuskiosk.policy.WorkWindowScheduler.resetAllWindows(context)
+            // One-time 15-minute temporary unlock (preserves active Focus Lock & 24/7 Adult Shield, auto-relocks)
+            Log.i(TAG, "OTA upgrade: triggering one-time 15-minute verification unlock if Focus Lock is active.")
+            com.focuskiosk.policy.EmergencyUnlockManager.startOneTimeGrant(context)
 
-            // Relaunch the app UI in fresh Setup Mode
+            // Relaunch the app UI so the live countdown & "I'm Done — Lock Now" button are visible
             runCatching {
                 val launchIntent = Intent(context, com.focuskiosk.MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

@@ -39,8 +39,13 @@ object EmergencyUnlockManager {
 
     const val ACTION_EMERGENCY_UNLOCK_END = "com.focuskiosk.policy.ACTION_EMERGENCY_UNLOCK_END"
 
-    /** Fixed, unchangeable duration: 5 minutes. */
+    /** Fixed, unchangeable duration for daily emergency unlock: 5 minutes. */
     const val DURATION_MS = 5 * 60_000L
+
+    /** One-time 15-minute verification unlock granted on upgrade to v1.10.1. */
+    const val ONE_TIME_GRANT_ID = "v1.10.1-telegram-15m"
+    const val ONE_TIME_GRANT_DURATION_MS = 15 * 60_000L
+    private const val OTA_GRANT_PREFS = "focuskiosk_ota_grants"
 
     /** Pure date key helper for deterministic daily cap checks and unit testing. */
     fun todayKey(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String =
@@ -103,6 +108,53 @@ object EmergencyUnlockManager {
         return true
     }
 
+    /**
+     * One-time temporary unlock granted by a specific OTA release (e.g. v1.10.1 for Telegram OTP).
+     * Preserves the active Focus Lock schedule and 24/7 Adult Shield, unlocks apps for [durationMs],
+     * and auto-relocks via AlarmManager + backup alarm + cloud push + WatchdogReceiver.
+     * Never triggers more than once per [grantId].
+     */
+    @Synchronized
+    fun startOneTimeGrant(
+        context: Context,
+        grantId: String = ONE_TIME_GRANT_ID,
+        durationMs: Long = ONE_TIME_GRANT_DURATION_MS
+    ): Boolean {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(OTA_GRANT_PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString("last_grant_id", null) == grantId) return false
+        if (!SecureStorage.isLockActive(appContext)) return false
+        if (WorkWindowScheduler.isWindowActive(appContext)) return false
+
+        val now = System.currentTimeMillis()
+        val lockEnd = SecureStorage.getUnlockTimestampMs(appContext)
+        val rawEnd = now + durationMs
+        val endMs = if (lockEnd in 1 until rawEnd) lockEnd else rawEnd
+
+        // Persist grant consumption & active unlock state FIRST so it can never re-trigger.
+        prefs.edit().putString("last_grant_id", grantId).commit()
+        SecureStorage.putBoolean(appContext, SecureStorage.KEY_EMERGENCY_UNLOCK_ACTIVE, true)
+        SecureStorage.putLong(appContext, SecureStorage.KEY_EMERGENCY_UNLOCK_END_MS, endMs)
+
+        scheduleEndAlarm(appContext, endMs)
+        com.focuskiosk.cloud.FkCloud.report(appContext)
+
+        unlockAllApps(appContext)
+        PolicyEnforcer.unblockAppInstalls(appContext)
+        PolicyEnforcer.clearWebFiltering(appContext)
+        PolicyEnforcer.restoreNotifications(appContext, SecureStorage.getBlockedPackages(appContext).toList())
+
+        val mins = (durationMs / 60_000L).coerceAtLeast(1L)
+        showNotification(
+            appContext,
+            "Temporary Unlock Active ($mins min)",
+            "Apps unlocked until ${fmt(endMs)}. Focus Lock returns automatically.",
+            ongoing = true
+        )
+        Log.i(TAG, "One-time OTA grant '$grantId' started — auto-relock at ${fmt(endMs)}")
+        return true
+    }
+
     /** Ends the emergency unlock and immediately re-applies Focus Lock. */
     @Synchronized
     fun end(context: Context, manual: Boolean = false) {
@@ -124,7 +176,7 @@ object EmergencyUnlockManager {
         showNotification(
             appContext,
             "Focus Lock Restored",
-            if (manual) "Emergency unlock ended early." else "5 minutes up — Focus Lock is back on.",
+            if (manual) "Temporary unlock ended early." else "Time is up — Focus Lock is back on.",
             ongoing = false
         )
     }
