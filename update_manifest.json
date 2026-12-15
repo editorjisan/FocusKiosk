@@ -1,8 +1,8 @@
 {
-  "versionCode": 52,
-  "versionName": "1.10.0",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.0/FocusKiosk.apk",
-  "sha256": "0228e64f8aef76aafa956c43f8a546bed2e29c866fd06485f36c99500221f28d",
-  "releaseNotes": "v1.10.0: Embedded 24/7 PureGuard content & explicit-search shield (real-time search/URL blocking across browsers & apps, permanent Cloudflare Family DNS + SafeSearch + Incognito block, calm recovery screen) and manual-only Software Update (disabled automatic background OTA polling).",
+  "versionCode": 53,
+  "versionName": "1.10.1",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.1/FocusKiosk.apk",
+  "sha256": "90ef243f86dba18adee3e49c71bed29fe1e472708d6aa9f81a716a96de3eae6a",
+  "releaseNotes": "v1.10.1: One-time 15-minute temporary verification unlock on update (preserves active Focus Lock & 24/7 content shield, auto-relocks after 15 min or immediately via I'm Done — Lock Now).",
   "minSdkVersion": 28
 }
