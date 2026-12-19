@@ -1,8 +1,8 @@
 {
-  "versionCode": 55,
-  "versionName": "1.10.3",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.3/FocusKiosk.apk",
-  "sha256": "a954405321f4fb0f98d6792f00081f59a45d0e6ccdeb02c2d26983a159a3ef99",
-  "releaseNotes": "v1.10.3: Strict Play Store install gate for bKash (com.bKash.customerapp) & Islami Bank CellFin (com.ibbl.cellfin) only — keeps Focus Lock & 24/7 shield active, blocks all other apps, auto-relocks Play Store right after install.",
+  "versionCode": 56,
+  "versionName": "1.10.4",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.4/FocusKiosk.apk",
+  "sha256": "f25e7ddb6dec0838d8a5919d87150c5ad5676eebb47e6d334d03e9d6c712cb04",
+  "releaseNotes": "v1.10.4: Fixes silent Play Store install snap-back for bKash & CellFin by pre-clearing DPM hidden state, DownloadManager/PackageInstaller deps, and stale Play Store task state (keeps Focus Lock & 24/7 shield active).",
   "minSdkVersion": 28
 }
