@@ -1,8 +1,8 @@
 {
-  "versionCode": 53,
-  "versionName": "1.10.1",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.1/FocusKiosk.apk",
-  "sha256": "90ef243f86dba18adee3e49c71bed29fe1e472708d6aa9f81a716a96de3eae6a",
-  "releaseNotes": "v1.10.1: One-time 15-minute temporary verification unlock on update (preserves active Focus Lock & 24/7 content shield, auto-relocks after 15 min or immediately via I'm Done — Lock Now).",
+  "versionCode": 54,
+  "versionName": "1.10.2",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.2/FocusKiosk.apk",
+  "sha256": "b8bc0bb3743031da1abd9533eb0b11c383b04291484c33af548d9d97ab86c2ba",
+  "releaseNotes": "v1.10.2: bKash-only Play Store install gate (keeps Focus Lock & 24/7 shield active, blocks all other apps, auto-relocks Play Store immediately after bKash installs).",
   "minSdkVersion": 28
 }
