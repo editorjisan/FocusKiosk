@@ -64,7 +64,8 @@ object AdultMediaDetector {
         // Major adult sites & studios (can also match in domain/URL/filename)
         "xhamster", "xvideos", "xnxx", "brazzers", "pornhub", "redtube", "youporn",
         "spankbang", "eporner", "beeg", "tubegalore", "chaturbate", "stripchat", "bangbros",
-        "naughtyamerica", "evilangel", "realitykings", "twistys"
+        "naughtyamerica", "evilangel", "realitykings", "twistys",
+        "buaya", "vidoyi"
     )
 
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "jfif")

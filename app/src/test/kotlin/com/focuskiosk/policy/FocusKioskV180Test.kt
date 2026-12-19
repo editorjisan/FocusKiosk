@@ -2,12 +2,25 @@ package com.focuskiosk.policy
 
 import com.focuskiosk.alarm.AlarmStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class FocusKioskV180Test {
+
+    @Test
+    fun bkashInstallGateOnlyAuthorizesOfficialBkashPackage() {
+        assertEquals("com.bKash.customerapp", BkashInstallGate.BKASH_PACKAGE)
+        assertEquals(10 * 60_000L, BkashInstallGate.DURATION_MS)
+        assertTrue(BkashInstallGate.isAuthorizedPackage("com.bKash.customerapp"))
+        assertFalse(BkashInstallGate.isAuthorizedPackage("com.bkash.customerapp"))
+        assertFalse(BkashInstallGate.isAuthorizedPackage("com.instagram.android"))
+        assertFalse(BkashInstallGate.isAuthorizedPackage("com.android.chrome"))
+        assertFalse(BkashInstallGate.isAuthorizedPackage(null))
+    }
 
     @Test
     fun emergencyUnlockHardcodedLimits() {

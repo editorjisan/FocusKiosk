@@ -427,10 +427,28 @@ object PolicyEnforcer {
         }.onFailure { Log.e(TAG, "unblockAppInstalls: ${it.message}") }
     }
 
+    /**
+     * Temporarily allows Play Store installs ONLY while the bKash-only install gate is open.
+     * Unknown-source APK sideloading remains blocked, Focus Lock stays active, and any
+     * non-bKash app installed is immediately hidden/suspended by PackageAddedReceiver.
+     */
+    fun allowPlayStoreOnlyForBkash(context: Context) {
+        if (!requireDeviceOwner(context)) return
+        runCatching {
+            dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_APPS)
+            dpm(context).addUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+            Log.i(TAG, "bKash-only Play Store gate active — Play Store enabled, sideloading still blocked.")
+        }.onFailure { Log.e(TAG, "allowPlayStoreOnlyForBkash: ${it.message}") }
+    }
+
     /** Enforces or clears install restrictions based on whether Focus Lock is strictly active. */
     fun syncInstallRestriction(context: Context) {
         if (shouldEnforceStrictLock(context)) {
-            blockAppInstalls(context)
+            if (BkashInstallGate.isOpen(context)) {
+                allowPlayStoreOnlyForBkash(context)
+            } else {
+                blockAppInstalls(context)
+            }
         } else {
             unblockAppInstalls(context)
         }
@@ -693,8 +711,14 @@ object PolicyEnforcer {
         }
         Log.i(TAG, "Applied setApplicationHidden(true) to ${safeToSuspend.size} packages.")
 
-        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows.
-        if (isTempUnlocked) unblockAppInstalls(context) else blockAppInstalls(context)
+        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows or bKash gate.
+        if (isTempUnlocked) {
+            unblockAppInstalls(context)
+        } else if (BkashInstallGate.isOpen(context)) {
+            allowPlayStoreOnlyForBkash(context)
+        } else {
+            blockAppInstalls(context)
+        }
 
         // 6. Prevent uninstalling the kiosk app.
         blockOwnUninstall(context)
@@ -796,6 +820,7 @@ object PolicyEnforcer {
         "*://*.stripchat.com/*",
         "*://*.chaturbate.com/*",
         "*://*.onlyfans.com/*",
+        "*://*.ganknow.com/*",
         "*://*.spankbang.com/*",
         "*://*.eporner.com/*",
         "*://*.beeg.com/*",
@@ -810,7 +835,7 @@ object PolicyEnforcer {
         "instagram.com", "www.instagram.com", "tiktok.com", "www.tiktok.com",
         "pornhub.com", "www.pornhub.com", "xvideos.com", "www.xvideos.com",
         "xnxx.com", "www.xnxx.com", "xhamster.com", "www.xhamster.com",
-        "redtube.com", "www.redtube.com", "youporn.com", "onlyfans.com"
+        "redtube.com", "www.redtube.com", "youporn.com", "onlyfans.com", "ganknow.com", "www.ganknow.com"
     )
 
     /**

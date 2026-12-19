@@ -32,6 +32,10 @@ class PackageAddedReceiver : BroadcastReceiver() {
         Thread {
             try {
                 Log.i(TAG, "Package added: $pkg — checking Focus Lock policy.")
+                if (BkashInstallGate.onPackageAdded(appContext, pkg)) {
+                    Log.i(TAG, "Authorized bKash install completed — Play Store re-locked.")
+                    return@Thread
+                }
                 PolicyEnforcer.lockNewlyInstalledPackageIfNeeded(appContext, pkg)
                 PolicyEnforcer.syncInstallRestriction(appContext)
             } catch (e: Exception) {
