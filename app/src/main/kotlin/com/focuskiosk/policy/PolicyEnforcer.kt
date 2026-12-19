@@ -436,8 +436,20 @@ object PolicyEnforcer {
         if (!requireDeviceOwner(context)) return
         runCatching {
             dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_APPS)
-            dpm(context).addUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-            Log.i(TAG, "bKash-only Play Store gate active — Play Store enabled, sideloading still blocked.")
+            dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
+            }
+            val storeDeps = arrayOf(
+                "com.android.vending",
+                "com.android.providers.downloads",
+                "com.android.providers.downloads.ui",
+                "com.google.android.packageinstaller",
+                "com.android.packageinstaller"
+            )
+            unsuspendPackagesRobust(context, storeDeps)
+            storeDeps.forEach { unhideApplication(context, it) }
+            Log.i(TAG, "Banking Play Store gate active — install restrictions & store deps cleared.")
         }.onFailure { Log.e(TAG, "allowPlayStoreOnlyForBkash: ${it.message}") }
     }
 
@@ -541,6 +553,7 @@ object PolicyEnforcer {
         "com.android.providers.media",
         "com.android.providers.media.module",
         "com.android.providers.downloads",
+        "com.android.providers.downloads.ui",
         "com.android.providers.contacts",
         "com.android.providers.calendar",
         "com.android.externalstorage",
