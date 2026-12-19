@@ -91,12 +91,16 @@ object BkashInstallGate {
     @Synchronized
     fun open(context: Context, targetPackage: String? = null): Boolean {
         val appContext = context.applicationContext
+
+        // Pre-clear any stale DPM hidden/suspended flags on bKash & CellFin BEFORE opening Play Store:
+        // Android silently cancels Play Store installs if setApplicationHidden(pkg, true) is still set.
+        ALLOWED_PACKAGES.forEach { ensurePackageAllowed(appContext, it) }
+
         if (targetPackage != null && isAuthorizedPackage(targetPackage) && isAppInstalled(appContext, targetPackage)) {
-            allowPackageAndClose(appContext, targetPackage, showInstalledNotice = false)
+            close(appContext, installedLabel = labelFor(targetPackage))
             return false
         }
         if (areAllInstalled(appContext)) {
-            ALLOWED_PACKAGES.forEach { ensurePackageAllowed(appContext, it) }
             close(appContext, installedLabel = null)
             return false
         }
@@ -106,8 +110,8 @@ object BkashInstallGate {
         SecureStorage.putLong(appContext, SecureStorage.KEY_BKASH_GATE_END_MS, endMs)
         scheduleEndAlarm(appContext, endMs)
 
-        // Lift ONLY DISALLOW_INSTALL_APPS (unknown sources + Focus Lock + shields stay active)
-        PolicyEnforcer.syncInstallRestriction(appContext)
+        // Clear Play Store install restrictions + ensure Play Store & DownloadManager deps are active
+        PolicyEnforcer.allowPlayStoreOnlyForBkash(appContext)
 
         val targetLabel = targetPackage?.let { labelFor(it) } ?: "bKash / CellFin"
         showNotification(
@@ -195,7 +199,7 @@ object BkashInstallGate {
         if (!isAuthorizedPackage(packageName)) return false
         val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
             setPackage("com.android.vending")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }
         return runCatching {
             context.startActivity(marketIntent)
