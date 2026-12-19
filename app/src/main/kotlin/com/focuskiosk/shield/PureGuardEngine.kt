@@ -45,7 +45,7 @@ object PureGuardEngine {
         "sex.com", "xozilla.com", "vporn.com", "sunporno.com", "nuvid.com",
         "fapello.com", "coomer.su", "coomer.party", "kemono.su", "simpcity.su",
         "erome.com", "redgifs.com", "scrolller.com", "imagefap.com", "motherless.com",
-        "onlyfans.com", "fansly.com", "manyvids.com", "clips4sale.com", "loyalfans.com",
+        "onlyfans.com", "fansly.com", "manyvids.com", "clips4sale.com", "loyalfans.com", "ganknow.com",
         "chaturbate.com", "stripchat.com", "bongacams.com", "cam4.com", "livejasmin.com",
         "myfreecams.com", "camsoda.com", "flirt4free.com", "imlive.com", "xlovecam.com",
         "brazzers.com", "bangbros.com", "realitykings.com", "naughtyamerica.com",
@@ -58,7 +58,8 @@ object PureGuardEngine {
         "choti.info", "banglachoti.com", "banglachotigolpo.com", "desipapa.com",
         "fsiblog.com", "indianpornvideos.com", "desixnxx.com", "desixnxx2.com",
         "masahub.com", "masahub.net", "sexvid.xxx", "fuq.com", "fux.com",
-        "gotporn.com", "4tube.com", "empflix.com", "keezmovies.com", "xtube.com"
+        "gotporn.com", "4tube.com", "empflix.com", "keezmovies.com", "xtube.com",
+        "buaya.fun", "vidoyi.de", "uc-share.com", "drive.ucweb.com"
     ).distinct()
 
     /** Enterprise Chrome/Edge/Brave URLBlocklist patterns (always active 24/7). */
@@ -86,7 +87,7 @@ object PureGuardEngine {
         "porn", "porno", "pornhub", "pornography", "pornstar", "pornstars",
         "xvideos", "xnxx", "xhamster", "redtube", "youporn", "spankbang", "eporner",
         "tube8", "youjizz", "hqporner", "tnaflix", "porntrex", "daftsex", "sxyprn",
-        "brazzers", "bangbros", "naughtyamerica", "onlyfans", "fansly", "fapello",
+        "brazzers", "bangbros", "naughtyamerica", "onlyfans", "fansly", "fapello", "ganknow",
         "chaturbate", "stripchat", "bongacams", "livejasmin", "myfreecams", "camsoda",
         "camgirl", "camgirls", "camwhore", "erome", "redgifs", "coomer", "simpcity",
         "xxx", "nsfw", "hentai", "nhentai", "hanime", "rule34", "ecchi", "ahegao",
@@ -111,7 +112,8 @@ object PureGuardEngine {
         "banglasex", "banglaporn", "banglaxxx", "kolkatasex", "indiansex", "indianporn",
         "hindisex", "pakistanisex", "bluefilm", "bfvideo", "sexvideo", "sexvideos",
         "hotvideo", "hotvideos", "sexyvideo", "sexyvideos", "nangta", "lengta",
-        "dudh", "gudon", "voda", "bara", "dhon", "nunu", "malout", "hastamoithun"
+        "dudh", "gudon", "voda", "bara", "dhon", "nunu", "malout", "hastamoithun",
+        "buaya", "vidoyi"
     )
 
     /**

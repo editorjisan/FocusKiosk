@@ -312,6 +312,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- BKASH-ONLY PLAY STORE INSTALL GATE RECEIVER (auto-relocks Play Store after 10 min) -->
+        <receiver
+            android:name=".policy.BkashInstallGateReceiver"
+            android:exported="false"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="com.focuskiosk.policy.ACTION_BKASH_GATE_END" />
+            </intent-filter>
+        </receiver>
+
         <!-- PACKAGE ADDED RECEIVER (Double-Lock: instantly hides/suspends any remote PC Play Store install) -->
         <receiver
             android:name=".policy.PackageAddedReceiver"
