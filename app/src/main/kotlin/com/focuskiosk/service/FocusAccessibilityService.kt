@@ -122,7 +122,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val isBankingApp = pkg == "com.dbbl.nexus.pay" || pkg.contains("nexus", ignoreCase = true) ||
                            pkg.contains("dbbl", ignoreCase = true) ||
                            pkg == "com.bKash.customerapp" || pkg == "com.konasl.nagad" ||
-                           pkg == "com.islami_bank.cellfin" || pkg == "com.citybank.citytouch" ||
+                           pkg == "com.ibbl.cellfin" || pkg == "com.islami_bank.cellfin" || pkg == "com.citybank.citytouch" ||
                            pkg == "com.thecitybank.citytouch" || pkg == "com.bracbank.astha"
         if (isBankingApp) {
             Log.i(TAG, "Banking app detected ('$pkg'). Disabling accessibility service immediately to allow secure banking access.")

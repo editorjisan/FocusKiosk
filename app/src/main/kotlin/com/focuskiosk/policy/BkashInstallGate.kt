@@ -21,12 +21,15 @@ import java.util.Locale
 /**
  * BkashInstallGate
  * ────────────────
- * Strict single-app Play Store install gate for bKash (com.bKash.customerapp) only:
+ * Strict Play Store install gate allowing ONLY official Bangladeshi banking apps:
+ *  • bKash   (com.bKash.customerapp)
+ *  • CellFin (com.ibbl.cellfin)
+ *
+ * Security guarantees:
  *  • Focus Lock stays 100% active (all blocked apps remain hidden/suspended, web filtering
  *    and 24/7 content shield stay on, and unknown-source APK sideloading stays blocked).
- *  • Temporarily lifts ONLY UserManager.DISALLOW_INSTALL_APPS for up to 10 minutes so the
- *    user can download bKash from Google Play Store.
- *  • The instant com.bKash.customerapp finishes installing, it is whitelisted/unblocked and
+ *  • Temporarily lifts ONLY UserManager.DISALLOW_INSTALL_APPS for up to 10 minutes.
+ *  • The instant an authorized app finishes installing, it is whitelisted/unblocked and
  *    Play Store installs are immediately re-locked.
  *  • If ANY other app is installed during the window, PackageAddedReceiver immediately
  *    suspends, hides, and mutes it because strict Focus Lock never turned off.
@@ -40,16 +43,37 @@ object BkashInstallGate {
     private const val REQUEST_CODE_BACKUP = 3112
 
     const val BKASH_PACKAGE = "com.bKash.customerapp"
+    const val CELLFIN_PACKAGE = "com.ibbl.cellfin"
     const val DURATION_MS = 10 * 60_000L
     const val ACTION_BKASH_GATE_END = "com.focuskiosk.policy.ACTION_BKASH_GATE_END"
 
-    /** Pure package check helper for deterministic unit testing. */
-    fun isAuthorizedPackage(packageName: String?): Boolean = packageName == BKASH_PACKAGE
+    data class AllowedApp(val packageName: String, val label: String)
 
-    fun isBkashInstalled(context: Context): Boolean = runCatching {
-        context.packageManager.getApplicationInfo(BKASH_PACKAGE, 0)
+    val ALLOWED_APPS: List<AllowedApp> = listOf(
+        AllowedApp(BKASH_PACKAGE, "bKash"),
+        AllowedApp(CELLFIN_PACKAGE, "CellFin")
+    )
+
+    val ALLOWED_PACKAGES: Set<String> = ALLOWED_APPS.map { it.packageName }.toSet()
+
+    /** Pure package check helper for deterministic unit testing. */
+    fun isAuthorizedPackage(packageName: String?): Boolean =
+        packageName != null && packageName in ALLOWED_PACKAGES
+
+    fun labelFor(packageName: String): String =
+        ALLOWED_APPS.firstOrNull { it.packageName == packageName }?.label ?: packageName
+
+    fun isAppInstalled(context: Context, packageName: String): Boolean = runCatching {
+        context.packageManager.getApplicationInfo(packageName, 0)
         true
     }.getOrDefault(false)
+
+    fun isBkashInstalled(context: Context): Boolean = isAppInstalled(context, BKASH_PACKAGE)
+
+    fun missingApps(context: Context): List<AllowedApp> =
+        ALLOWED_APPS.filterNot { isAppInstalled(context, it.packageName) }
+
+    fun areAllInstalled(context: Context): Boolean = missingApps(context).isEmpty()
 
     fun endTimeMs(context: Context): Long =
         SecureStorage.getLong(context, SecureStorage.KEY_BKASH_GATE_END_MS, 0L)
@@ -57,18 +81,23 @@ object BkashInstallGate {
     fun isOpen(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val endMs = endTimeMs(context)
         if (endMs <= nowMs) return false
-        return !isBkashInstalled(context)
+        return !areAllInstalled(context)
     }
 
     /**
-     * Opens the bKash-only Play Store install gate for up to 10 minutes.
-     * Returns true if the gate is open, false if bKash is already installed.
+     * Opens the banking-only Play Store install gate for up to 10 minutes.
+     * Returns true if the gate is open, false if the requested app (or all apps) is already installed.
      */
     @Synchronized
-    fun open(context: Context): Boolean {
+    fun open(context: Context, targetPackage: String? = null): Boolean {
         val appContext = context.applicationContext
-        if (isBkashInstalled(appContext)) {
-            allowBkashAndClose(appContext, showInstalledNotice = false)
+        if (targetPackage != null && isAuthorizedPackage(targetPackage) && isAppInstalled(appContext, targetPackage)) {
+            allowPackageAndClose(appContext, targetPackage, showInstalledNotice = false)
+            return false
+        }
+        if (areAllInstalled(appContext)) {
+            ALLOWED_PACKAGES.forEach { ensurePackageAllowed(appContext, it) }
+            close(appContext, installedLabel = null)
             return false
         }
 
@@ -80,19 +109,20 @@ object BkashInstallGate {
         // Lift ONLY DISALLOW_INSTALL_APPS (unknown sources + Focus Lock + shields stay active)
         PolicyEnforcer.syncInstallRestriction(appContext)
 
+        val targetLabel = targetPackage?.let { labelFor(it) } ?: "bKash / CellFin"
         showNotification(
             appContext,
-            "bKash Play Store Install Open",
-            "Only bKash is allowed. Play Store locks again once installed or at ${fmt(endMs)}.",
+            "$targetLabel Play Store Install Open",
+            "Only bKash & CellFin are allowed. Play Store locks again once installed or at ${fmt(endMs)}.",
             ongoing = true
         )
-        Log.i(TAG, "bKash-only Play Store gate opened until ${fmt(endMs)}")
+        Log.i(TAG, "Banking Play Store gate opened ($targetLabel) until ${fmt(endMs)}")
         return true
     }
 
-    /** Closes the bKash-only gate and immediately re-applies Play Store install lock. */
+    /** Closes the install gate and immediately re-applies Play Store install lock. */
     @Synchronized
-    fun close(context: Context, installed: Boolean = false) {
+    fun close(context: Context, installedLabel: String? = null) {
         val appContext = context.applicationContext
         val hadGate = endTimeMs(appContext) > 0L
         SecureStorage.putLong(appContext, SecureStorage.KEY_BKASH_GATE_END_MS, 0L)
@@ -102,46 +132,49 @@ object BkashInstallGate {
         PolicyEnforcer.syncInstallRestriction(appContext)
         PolicyEnforcer.reassertHidden(appContext)
 
-        if (installed) {
+        if (installedLabel != null) {
             showNotification(
                 appContext,
-                "bKash Installed",
-                "bKash is allowed and Play Store installs are locked again.",
+                "$installedLabel Installed",
+                "$installedLabel is allowed and Play Store installs are locked again.",
                 ongoing = false
             )
-            Log.i(TAG, "bKash installed — gate closed and Play Store re-locked.")
+            Log.i(TAG, "$installedLabel installed — gate closed and Play Store re-locked.")
         } else if (hadGate) {
-            Log.i(TAG, "bKash install gate closed — Play Store re-locked.")
+            Log.i(TAG, "Banking install gate closed — Play Store re-locked.")
         }
     }
 
     /**
      * Called by PackageAddedReceiver when any package finishes installing.
-     * Returns true ONLY if the installed package is bKash (authorized & gate closed).
+     * Returns true ONLY if the installed package is bKash or CellFin (authorized & gate closed).
      * Returns false for all other packages so PackageAddedReceiver immediately locks them.
      */
     @Synchronized
     fun onPackageAdded(context: Context, packageName: String): Boolean {
         if (!isAuthorizedPackage(packageName)) return false
         val appContext = context.applicationContext
-        allowBkashAndClose(appContext, showInstalledNotice = true)
+        allowPackageAndClose(appContext, packageName, showInstalledNotice = true)
         return true
     }
 
-    private fun allowBkashAndClose(context: Context, showInstalledNotice: Boolean) {
-        val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES) + BKASH_PACKAGE
+    private fun ensurePackageAllowed(context: Context, packageName: String) {
+        val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES) + packageName
         SecureStorage.putPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES, whitelist)
 
         val blocked = SecureStorage.getBlockedPackages(context)
-        if (BKASH_PACKAGE in blocked) {
-            SecureStorage.setBlockedPackages(context, blocked - BKASH_PACKAGE)
+        if (packageName in blocked) {
+            SecureStorage.setBlockedPackages(context, blocked - packageName)
         }
 
-        PolicyEnforcer.unsuspendPackages(context, arrayOf(BKASH_PACKAGE))
-        PolicyEnforcer.unhideApplication(context, BKASH_PACKAGE)
-        PolicyEnforcer.restoreNotifications(context, listOf(BKASH_PACKAGE))
+        PolicyEnforcer.unsuspendPackages(context, arrayOf(packageName))
+        PolicyEnforcer.unhideApplication(context, packageName)
+        PolicyEnforcer.restoreNotifications(context, listOf(packageName))
+    }
 
-        close(context, installed = showInstalledNotice)
+    private fun allowPackageAndClose(context: Context, packageName: String, showInstalledNotice: Boolean) {
+        ensurePackageAllowed(context, packageName)
+        close(context, installedLabel = if (showInstalledNotice) labelFor(packageName) else null)
     }
 
     /** Idempotent sync called on app start, screen wake, boot, alarm expiry, and UI tick. */
@@ -149,16 +182,18 @@ object BkashInstallGate {
         val appContext = context.applicationContext
         val endMs = endTimeMs(appContext)
         if (endMs <= 0L) return
-        if (isBkashInstalled(appContext)) {
-            allowBkashAndClose(appContext, showInstalledNotice = true)
+        if (areAllInstalled(appContext)) {
+            ALLOWED_PACKAGES.forEach { ensurePackageAllowed(appContext, it) }
+            close(appContext, installedLabel = "Banking Apps")
         } else if (System.currentTimeMillis() >= endMs) {
-            close(appContext, installed = false)
+            close(appContext, installedLabel = null)
         }
     }
 
-    /** Launches Google Play Store directly to the official bKash listing. */
-    fun openPlayStoreForBkash(context: Context): Boolean {
-        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$BKASH_PACKAGE")).apply {
+    /** Launches Google Play Store directly to an authorized banking app listing. */
+    fun openPlayStoreFor(context: Context, packageName: String): Boolean {
+        if (!isAuthorizedPackage(packageName)) return false
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
             setPackage("com.android.vending")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -169,7 +204,7 @@ object BkashInstallGate {
             runCatching {
                 val webIntent = Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse("https://play.google.com/store/apps/details?id=$BKASH_PACKAGE")
+                    Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
                 ).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -178,6 +213,8 @@ object BkashInstallGate {
             }.getOrDefault(false)
         }
     }
+
+    fun openPlayStoreForBkash(context: Context): Boolean = openPlayStoreFor(context, BKASH_PACKAGE)
 
     private fun endPendingIntent(context: Context, requestCode: Int): PendingIntent =
         PendingIntent.getBroadcast(
@@ -219,7 +256,7 @@ object BkashInstallGate {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "bKash Play Store Install", NotificationManager.IMPORTANCE_HIGH)
+                    NotificationChannel(CHANNEL_ID, "Banking Play Store Install", NotificationManager.IMPORTANCE_HIGH)
                 )
             }
             val openApp = PendingIntent.getActivity(
