@@ -12,11 +12,14 @@ import java.time.ZonedDateTime
 class FocusKioskV180Test {
 
     @Test
-    fun bkashInstallGateOnlyAuthorizesOfficialBkashPackage() {
+    fun bkashInstallGateOnlyAuthorizesOfficialBankingPackages() {
         assertEquals("com.bKash.customerapp", BkashInstallGate.BKASH_PACKAGE)
+        assertEquals("com.ibbl.cellfin", BkashInstallGate.CELLFIN_PACKAGE)
         assertEquals(10 * 60_000L, BkashInstallGate.DURATION_MS)
         assertTrue(BkashInstallGate.isAuthorizedPackage("com.bKash.customerapp"))
+        assertTrue(BkashInstallGate.isAuthorizedPackage("com.ibbl.cellfin"))
         assertFalse(BkashInstallGate.isAuthorizedPackage("com.bkash.customerapp"))
+        assertFalse(BkashInstallGate.isAuthorizedPackage("com.islami_bank.cellfin"))
         assertFalse(BkashInstallGate.isAuthorizedPackage("com.instagram.android"))
         assertFalse(BkashInstallGate.isAuthorizedPackage("com.android.chrome"))
         assertFalse(BkashInstallGate.isAuthorizedPackage(null))
