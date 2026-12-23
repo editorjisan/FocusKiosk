@@ -42,6 +42,7 @@ class FocusVpnService : VpnService() {
         /** Default blocked domains — edit freely. */
         val BLOCKED_DOMAINS = setOf(
             "youtube.com", "www.youtube.com",
+            "music.youtube.com",
             "reddit.com",  "www.reddit.com",
             "twitter.com", "x.com",
             "instagram.com", "tiktok.com",

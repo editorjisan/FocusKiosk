@@ -40,6 +40,26 @@ object PolicyEnforcer {
 
     const val OUTREACH_ENGINE_PACKAGE = "com.editorjisan.outreach_engine"
 
+    /**
+     * Packages permanently blocked 24/7 via Device Owner (hidden + suspended + muted),
+     * even if previously whitelisted or during temporary unlock windows.
+     */
+    val PERMANENTLY_BLOCKED_PACKAGES = setOf(
+        "com.google.android.apps.youtube.music",
+        "com.google.android.apps.youtube.music.pwa",
+        "app.revanced.android.apps.youtube.music",
+        "com.vanced.android.apps.youtube.music"
+    )
+
+    val PERMANENTLY_BLOCKED_WEB_PATTERNS = arrayOf(
+        "music.youtube.com",
+        "*.music.youtube.com"
+    )
+
+    val PERMANENTLY_BLOCKED_DEEP_LINK_HOSTS = listOf(
+        "music.youtube.com"
+    )
+
     // ── DPM accessors ─────────────────────────────────────────────────────────
 
     private fun dpm(context: Context): DevicePolicyManager =
@@ -91,6 +111,7 @@ object PolicyEnforcer {
      *  3. Re-hide any blocked app that became visible again.
      */
     fun reassertHidden(context: Context) {
+        enforcePermanentlyBlockedApps(context)
         if (!shouldEnforceStrictLock(context)) return
         if (!requireDeviceOwner(context)) return
 
@@ -169,6 +190,10 @@ object PolicyEnforcer {
     }
 
     fun unhideApplication(context: Context, packageName: String) {
+        if (packageName in PERMANENTLY_BLOCKED_PACKAGES) {
+            Log.i(TAG, "Refusing to unhide permanently blocked package: $packageName")
+            return
+        }
         if (!requireDeviceOwner(context)) return
         runCatching {
             dpm(context).setApplicationHidden(admin(context), packageName, false)
@@ -201,22 +226,49 @@ object PolicyEnforcer {
 
     fun unsuspendPackages(context: Context, packages: Array<String>) {
         if (!requireDeviceOwner(context)) return
+        val allowed = packages.filterNot { it in PERMANENTLY_BLOCKED_PACKAGES }.toTypedArray()
+        if (allowed.isEmpty()) return
         runCatching {
-            dpm(context).setPackagesSuspended(admin(context), packages, false)
+            dpm(context).setPackagesSuspended(admin(context), allowed, false)
         }.onFailure { Log.e(TAG, "unsuspendPackages: ${it.message}") }
     }
 
     /** Bulk unsuspend that falls back to one call per package if the bulk call throws. */
     fun unsuspendPackagesRobust(context: Context, packages: Array<String>) {
         if (!requireDeviceOwner(context) || packages.isEmpty()) return
+        val allowed = packages.filterNot { it in PERMANENTLY_BLOCKED_PACKAGES }.toTypedArray()
+        if (allowed.isEmpty()) return
         try {
-            dpm(context).setPackagesSuspended(admin(context), packages, false)
+            dpm(context).setPackagesSuspended(admin(context), allowed, false)
         } catch (e: Exception) {
             Log.w(TAG, "Bulk unsuspend failed (${e.message}); unsuspending one by one.")
-            packages.forEach { pkg ->
+            allowed.forEach { pkg ->
                 runCatching { dpm(context).setPackagesSuspended(admin(context), arrayOf(pkg), false) }
             }
         }
+    }
+
+    /**
+     * Permanently hides, suspends, mutes, and strips from whitelist any app in
+     * [PERMANENTLY_BLOCKED_PACKAGES] (e.g., YouTube Music). Runs 24/7 regardless of Focus Lock state.
+     */
+    fun enforcePermanentlyBlockedApps(context: Context) {
+        if (!requireDeviceOwner(context)) return
+        val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES)
+        if (whitelist.any { it in PERMANENTLY_BLOCKED_PACKAGES }) {
+            SecureStorage.putPackageSet(
+                context,
+                SecureStorage.KEY_WHITELIST_PACKAGES,
+                whitelist - PERMANENTLY_BLOCKED_PACKAGES
+            )
+        }
+        val targets = PERMANENTLY_BLOCKED_PACKAGES.toTypedArray()
+        runCatching { dpm(context).setPackagesSuspended(admin(context), targets, true) }
+        targets.forEach { pkg ->
+            runCatching { dpm(context).setApplicationHidden(admin(context), pkg, true) }
+        }
+        suppressNotifications(context, PERMANENTLY_BLOCKED_PACKAGES.toList())
+        Log.i(TAG, "Enforced permanent 24/7 block on ${targets.size} packages: ${targets.joinToString()}")
     }
 
     // ── Automated Notification Suppression & Restoration ─────────────────────
@@ -861,8 +913,13 @@ object PolicyEnforcer {
     fun enforcePermanentAdultShield(context: Context) {
         if (!requireDeviceOwner(context)) return
 
+        enforcePermanentlyBlockedApps(context)
+
+        val permanentUrls = (com.focuskiosk.shield.PureGuardEngine.ADULT_URL_PATTERNS.toList() + PERMANENTLY_BLOCKED_WEB_PATTERNS.toList())
+            .distinct()
+            .toTypedArray()
         val restrictions = Bundle().apply {
-            putStringArray("URLBlocklist", com.focuskiosk.shield.PureGuardEngine.ADULT_URL_PATTERNS)
+            putStringArray("URLBlocklist", permanentUrls)
             putBoolean("ForceGoogleSafeSearch", true)
             putInt("IncognitoModeAvailability", 1) // 1 = Incognito mode disabled
         }
@@ -884,10 +941,11 @@ object PolicyEnforcer {
             Unit
         }.onFailure { Log.w(TAG, "Failed setting PureGuard Private DNS: ${it.message}") }
 
-        // Deep-link blackhole for adult hosts
+        // Deep-link blackhole for adult hosts + permanently blocked web hosts (e.g. music.youtube.com)
         runCatching {
             val blockedComponent = ComponentName(context, "com.focuskiosk.ui.BlockedUrlActivity")
-            com.focuskiosk.shield.PureGuardEngine.ADULT_DEEP_LINK_HOSTS.take(60).forEach { host ->
+            val permanentHosts = (PERMANENTLY_BLOCKED_DEEP_LINK_HOSTS + com.focuskiosk.shield.PureGuardEngine.ADULT_DEEP_LINK_HOSTS.take(59)).distinct()
+            permanentHosts.forEach { host ->
                 val filter = IntentFilter(Intent.ACTION_VIEW).apply {
                     addCategory(Intent.CATEGORY_DEFAULT)
                     addCategory(Intent.CATEGORY_BROWSABLE)
@@ -903,8 +961,8 @@ object PolicyEnforcer {
     fun enforceWebFiltering(context: Context) {
         if (!requireDeviceOwner(context)) return
 
-        // 1. Managed Browser URLBlocklist (Social Media + 24/7 Adult Shield + SafeSearch + No Incognito)
-        val combinedBlocklist = (BLOCKED_URL_PATTERNS.toList() + com.focuskiosk.shield.PureGuardEngine.ADULT_URL_PATTERNS.toList())
+        // 1. Managed Browser URLBlocklist (Social Media + 24/7 Adult Shield + Permanently Blocked Web + SafeSearch + No Incognito)
+        val combinedBlocklist = (BLOCKED_URL_PATTERNS.toList() + com.focuskiosk.shield.PureGuardEngine.ADULT_URL_PATTERNS.toList() + PERMANENTLY_BLOCKED_WEB_PATTERNS.toList())
             .distinct()
             .toTypedArray()
         val restrictions = Bundle().apply {
