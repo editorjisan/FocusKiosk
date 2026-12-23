@@ -1,8 +1,8 @@
 {
-  "versionCode": 56,
-  "versionName": "1.10.4",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.4/FocusKiosk.apk",
-  "sha256": "f25e7ddb6dec0838d8a5919d87150c5ad5676eebb47e6d334d03e9d6c712cb04",
-  "releaseNotes": "v1.10.4: Fixes silent Play Store install snap-back for bKash & CellFin by pre-clearing DPM hidden state, DownloadManager/PackageInstaller deps, and stale Play Store task state (keeps Focus Lock & 24/7 shield active).",
+  "versionCode": 57,
+  "versionName": "1.10.5",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.5/FocusKiosk.apk",
+  "sha256": "ed7f7198905983171cd5d652aaf4fe024cd5fb9d0a1c4ab8b68b719fa9a97983",
+  "releaseNotes": "v1.10.5: Permanently blocks YouTube Music (app hidden, suspended & muted 24/7, stripped from whitelist) and music.youtube.com across browsers & VPN.",
   "minSdkVersion": 28
 }
