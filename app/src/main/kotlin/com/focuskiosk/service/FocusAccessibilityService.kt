@@ -137,6 +137,28 @@ class FocusAccessibilityService : AccessibilityService() {
             return
         }
 
+        // 0.25. 24/7 Permanent Block Trap (ALL web browsers + YouTube Music)
+        // Active ALWAYS — even when Focus Lock is OFF, during Upload Window, or Emergency Unlock.
+        if (PolicyEnforcer.isPermanentlyBlocked(applicationContext, pkg)) {
+            val now = System.currentTimeMillis()
+            if (now - lastActionTimestamp > 350L) {
+                lastActionTimestamp = now
+                Log.w(TAG, "PERMANENT BLOCK TRAP (24/7): Intercepted '$pkg'! Dismissing to Home and re-hiding...")
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                Thread {
+                    runCatching { PolicyEnforcer.enforcePermanentlyBlockedApps(applicationContext) }
+                }.start()
+                mainHandler.post {
+                    Toast.makeText(
+                        applicationContext,
+                        "Focus Kiosk: This app is permanently blocked 24/7.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            return
+        }
+
         // 0.5. PureGuard 24/7 Embedded Adult & Explicit-Search Shield
         // Runs 24/7 even when Focus Lock is OFF, during Upload Window, or during Emergency Unlock.
         if (pkg !in PUREGUARD_IGNORED_PACKAGES) {

@@ -50,8 +50,9 @@ class UpdateReceiver : BroadcastReceiver() {
             Log.i(TAG, "ACTION_MY_PACKAGE_REPLACED received — app has been upgraded in the background!")
             cleanupCacheApks(context)
 
-            // Immediately enforce 24/7 permanent blocks (e.g. YT Music) and Adult Shield on OTA upgrade
+            // Immediately enforce 24/7 permanent blocks (all browsers + YT Music), Adult Shield, and Play Store lock on OTA upgrade
             com.focuskiosk.policy.PolicyEnforcer.enforcePermanentAdultShield(context)
+            com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(context)
 
             // One-time 15-minute temporary unlock (preserves active Focus Lock & 24/7 Adult Shield, auto-relocks)
             Log.i(TAG, "OTA upgrade: triggering one-time 15-minute verification unlock if Focus Lock is active.")

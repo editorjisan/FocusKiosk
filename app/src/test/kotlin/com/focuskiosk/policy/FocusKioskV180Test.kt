@@ -12,17 +12,37 @@ import java.time.ZonedDateTime
 class FocusKioskV180Test {
 
     @Test
-    fun bkashInstallGateOnlyAuthorizesOfficialBankingPackages() {
-        assertEquals("com.bKash.customerapp", BkashInstallGate.BKASH_PACKAGE)
-        assertEquals("com.ibbl.cellfin", BkashInstallGate.CELLFIN_PACKAGE)
-        assertEquals(10 * 60_000L, BkashInstallGate.DURATION_MS)
-        assertTrue(BkashInstallGate.isAuthorizedPackage("com.bKash.customerapp"))
-        assertTrue(BkashInstallGate.isAuthorizedPackage("com.ibbl.cellfin"))
-        assertFalse(BkashInstallGate.isAuthorizedPackage("com.bkash.customerapp"))
-        assertFalse(BkashInstallGate.isAuthorizedPackage("com.islami_bank.cellfin"))
-        assertFalse(BkashInstallGate.isAuthorizedPackage("com.instagram.android"))
-        assertFalse(BkashInstallGate.isAuthorizedPackage("com.android.chrome"))
-        assertFalse(BkashInstallGate.isAuthorizedPackage(null))
+    fun allMajorAndOemBrowsersArePermanentlyBlocked24x7() {
+        val requiredBrowsers = listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.google.android.apps.chrome",
+            "com.transsion.phoenix",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "org.mozilla.focus",
+            "com.brave.browser",
+            "com.microsoft.emmx",
+            "com.opera.browser",
+            "com.opera.mini.native",
+            "com.opera.gx",
+            "com.duckduckgo.mobile.android",
+            "com.vivaldi.browser",
+            "com.kiwibrowser.browser",
+            "com.UCMobile.intl",
+            "com.yandex.browser",
+            "com.mi.globalbrowser",
+            "org.torproject.torbrowser"
+        )
+        requiredBrowsers.forEach { pkg ->
+            assertTrue("Expected browser $pkg to be permanently blocked", pkg in PolicyEnforcer.PERMANENTLY_BLOCKED_PACKAGES)
+            assertTrue("Expected browser $pkg in browser block set", pkg in PolicyEnforcer.PERMANENTLY_BLOCKED_BROWSER_PACKAGES)
+        }
+        // System WebView must NEVER be blocked (needed by banking & system apps)
+        assertFalse("com.google.android.webview" in PolicyEnforcer.PERMANENTLY_BLOCKED_PACKAGES)
+        assertFalse("com.android.webview" in PolicyEnforcer.PERMANENTLY_BLOCKED_PACKAGES)
+        // YouTube Music remains permanently blocked
+        assertTrue("com.google.android.apps.youtube.music" in PolicyEnforcer.PERMANENTLY_BLOCKED_PACKAGES)
     }
 
     @Test

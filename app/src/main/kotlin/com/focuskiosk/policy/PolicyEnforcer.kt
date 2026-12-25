@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.UserManager
@@ -41,15 +42,189 @@ object PolicyEnforcer {
     const val OUTREACH_ENGINE_PACKAGE = "com.editorjisan.outreach_engine"
 
     /**
+     * All known Android web browsers (major, privacy, lite, and OEM browsers) permanently
+     * blocked 24/7 via Device Owner (hidden + suspended + muted — never uninstalled/deleted).
+     * NOTE: System WebView packages (com.google.android.webview / com.android.webview) are
+     * intentionally excluded and protected in [SYSTEM_PACKAGE_DENYLIST] so banking/system apps work.
+     */
+    val PERMANENTLY_BLOCKED_BROWSER_PACKAGES = setOf(
+        // Google Chrome family
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.google.android.apps.chrome",
+        // OEM / Stock Android browsers (Transsion/Tecno/Infinix Phoenix, Samsung, Xiaomi, Oppo, Vivo, Huawei, etc.)
+        "com.transsion.phoenix",
+        "com.transsion.phoenix.lite",
+        "com.transsion.browser",
+        "com.android.browser",
+        "com.sec.android.app.sbrowser",
+        "com.sec.android.app.sbrowser.beta",
+        "com.mi.globalbrowser",
+        "com.miui.browser",
+        "com.android.browser.miui",
+        "com.coloros.browser",
+        "com.heytap.browser",
+        "com.oppo.browser",
+        "com.realme.browser",
+        "com.oneplus.browser",
+        "com.vivo.browser",
+        "com.huawei.browser",
+        "com.hihonor.browser",
+        "com.asus.browser",
+        "com.lenovo.browser",
+        "com.motorola.browser",
+        "com.flyme.browser",
+        "com.sonymobile.browser",
+        // Firefox / Mozilla family
+        "org.mozilla.firefox",
+        "org.mozilla.firefox_beta",
+        "org.mozilla.fenix",
+        "org.mozilla.focus",
+        "org.mozilla.klar",
+        "io.github.forkmaintainers.iceraven",
+        "us.spotco.fennec_dos",
+        // Brave / Edge / Opera / Vivaldi / DuckDuckGo / Kiwi / Cromite
+        "com.brave.browser",
+        "com.brave.browser_beta",
+        "com.brave.browser_nightly",
+        "com.microsoft.emmx",
+        "com.microsoft.emmx.beta",
+        "com.microsoft.emmx.canary",
+        "com.opera.browser",
+        "com.opera.browser.beta",
+        "com.opera.mini.native",
+        "com.opera.mini.native.beta",
+        "com.opera.gx",
+        "com.opera.touch",
+        "com.duckduckgo.mobile.android",
+        "com.vivaldi.browser",
+        "com.vivaldi.browser.snapshot",
+        "com.kiwibrowser.browser",
+        "com.kiwibrowser.browser.dev",
+        "org.cromite.cromite",
+        // UC / Yandex / Ecosia / Puffin / Dolphin / Via / Tor / Aloha / Soul / Privacy / Lite browsers
+        "com.UCMobile.intl",
+        "com.uc.browser.en",
+        "com.uc.browser.hd",
+        "com.uc.browser",
+        "com.ucmobile.lite",
+        "com.yandex.browser",
+        "com.yandex.browser.lite",
+        "com.ecosia.android",
+        "com.cloudmosa.puffinFree",
+        "com.cloudmosa.puffin",
+        "com.mx.browser",
+        "com.mx.browser.star",
+        "mobi.mgeek.TunnyBrowser",
+        "com.dolphin.browser.zero",
+        "mark.via.gp",
+        "mark.via",
+        "org.torproject.torbrowser",
+        "org.torproject.torbrowser_alpha",
+        "com.alohamobile.browser",
+        "com.alohamobile.browser.lite",
+        "com.qwant.liberty",
+        "com.naver.whale",
+        "com.apusapps.browser",
+        "com.cmcm.armorfly",
+        "com.soulcompany.hydrabrowser",
+        "com.mycompany.app.soulbrowser",
+        "com.stoutner.privacybrowser.standard",
+        "com.stoutner.privacybrowser.free",
+        "acr.browser.barebones",
+        "acr.browser.lightning",
+        "com.fevdev.nakedbrowser",
+        "com.browser.tssomas",
+        "com.pure.mini.browser",
+        "com.oupeng.mini.android",
+        "com.jiubang.browser",
+        "com.baidu.browser.apps",
+        "com.tencent.mtt",
+        "com.quark.browser"
+    )
+
+    /**
      * Packages permanently blocked 24/7 via Device Owner (hidden + suspended + muted),
-     * even if previously whitelisted or during temporary unlock windows.
+     * even if previously whitelisted, unlocked, or during temporary unlock / upload windows.
      */
     val PERMANENTLY_BLOCKED_PACKAGES = setOf(
         "com.google.android.apps.youtube.music",
         "com.google.android.apps.youtube.music.pwa",
         "app.revanced.android.apps.youtube.music",
         "com.vanced.android.apps.youtube.music"
-    )
+    ) + PERMANENTLY_BLOCKED_BROWSER_PACKAGES
+
+    /**
+     * Dynamically discovers any installed app registered as a web browser (via CATEGORY_APP_BROWSER
+     * or generic https:// ACTION_VIEW + CATEGORY_BROWSABLE), excluding FocusKiosk and critical
+     * system packages, and persists them in SecureStorage so hidden browsers stay permanently blocked.
+     */
+    fun discoverInstalledBrowserPackages(context: Context): Set<String> {
+        val pm = context.packageManager
+        val flags = PackageManager.MATCH_ALL or
+            PackageManager.MATCH_UNINSTALLED_PACKAGES or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) PackageManager.MATCH_DISABLED_COMPONENTS else 0
+
+        val found = mutableSetOf<String>()
+        val browserIntents = listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        )
+        for (intent in browserIntents) {
+            runCatching {
+                pm.queryIntentActivities(intent, flags).forEach { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@forEach
+                    if (pkg != context.packageName &&
+                        pkg !in SYSTEM_PACKAGE_DENYLIST &&
+                        !pkg.startsWith("com.android.internal") &&
+                        !pkg.startsWith("android.overlay")) {
+                        found.add(pkg)
+                    }
+                }
+            }
+        }
+        val persisted = runCatching {
+            SecureStorage.getPackageSet(context, SecureStorage.KEY_DISCOVERED_BROWSERS)
+        }.getOrElse { emptySet() }
+        val merged = (persisted + found)
+            .filterNot { it == context.packageName || it in SYSTEM_PACKAGE_DENYLIST }
+            .toSet()
+        if (merged != persisted) {
+            runCatching {
+                SecureStorage.putPackageSet(context, SecureStorage.KEY_DISCOVERED_BROWSERS, merged)
+            }
+            Log.i(TAG, "Discovered & persisted browser packages (${merged.size}): $merged")
+        }
+        return merged
+    }
+
+    /** Full 24/7 permanent block set: static list + dynamically discovered browsers. */
+    fun getPermanentlyBlockedPackages(context: Context): Set<String> =
+        (PERMANENTLY_BLOCKED_PACKAGES + discoverInstalledBrowserPackages(context))
+            .filterNot { it == context.packageName || it in SYSTEM_PACKAGE_DENYLIST }
+            .toSet()
+
+    fun isPermanentlyBlocked(context: Context, packageName: String): Boolean {
+        if (packageName == context.packageName || packageName in SYSTEM_PACKAGE_DENYLIST) return false
+        if (packageName in PERMANENTLY_BLOCKED_PACKAGES) return true
+        val persisted = runCatching {
+            SecureStorage.getPackageSet(context, SecureStorage.KEY_DISCOVERED_BROWSERS)
+        }.getOrElse { emptySet() }
+        return packageName in persisted
+    }
+
+    /**
+     * Immediately hides, suspends, and mutes any newly installed browser or permanently blocked
+     * package — 24/7, even when Focus Lock is OFF or during temporary unlock / upload windows.
+     */
+    fun handleNewlyInstalledPermanentBlock(context: Context, packageName: String): Boolean {
+        val permanent = getPermanentlyBlockedPackages(context)
+        if (packageName !in permanent) return false
+        enforcePermanentlyBlockedApps(context)
+        return true
+    }
 
     val PERMANENTLY_BLOCKED_WEB_PATTERNS = arrayOf(
         "music.youtube.com",
@@ -190,7 +365,7 @@ object PolicyEnforcer {
     }
 
     fun unhideApplication(context: Context, packageName: String) {
-        if (packageName in PERMANENTLY_BLOCKED_PACKAGES) {
+        if (isPermanentlyBlocked(context, packageName)) {
             Log.i(TAG, "Refusing to unhide permanently blocked package: $packageName")
             return
         }
@@ -226,7 +401,8 @@ object PolicyEnforcer {
 
     fun unsuspendPackages(context: Context, packages: Array<String>) {
         if (!requireDeviceOwner(context)) return
-        val allowed = packages.filterNot { it in PERMANENTLY_BLOCKED_PACKAGES }.toTypedArray()
+        val permanent = getPermanentlyBlockedPackages(context)
+        val allowed = packages.filterNot { it in permanent }.toTypedArray()
         if (allowed.isEmpty()) return
         runCatching {
             dpm(context).setPackagesSuspended(admin(context), allowed, false)
@@ -236,7 +412,8 @@ object PolicyEnforcer {
     /** Bulk unsuspend that falls back to one call per package if the bulk call throws. */
     fun unsuspendPackagesRobust(context: Context, packages: Array<String>) {
         if (!requireDeviceOwner(context) || packages.isEmpty()) return
-        val allowed = packages.filterNot { it in PERMANENTLY_BLOCKED_PACKAGES }.toTypedArray()
+        val permanent = getPermanentlyBlockedPackages(context)
+        val allowed = packages.filterNot { it in permanent }.toTypedArray()
         if (allowed.isEmpty()) return
         try {
             dpm(context).setPackagesSuspended(admin(context), allowed, false)
@@ -249,26 +426,36 @@ object PolicyEnforcer {
     }
 
     /**
-     * Permanently hides, suspends, mutes, and strips from whitelist any app in
-     * [PERMANENTLY_BLOCKED_PACKAGES] (e.g., YouTube Music). Runs 24/7 regardless of Focus Lock state.
+     * Permanently hides, suspends, mutes, and strips from whitelist every app in
+     * [getPermanentlyBlockedPackages] (all web browsers + YouTube Music).
+     * Runs 24/7 regardless of Focus Lock, Emergency Unlock, or Upload Window state.
+     * Packages are never uninstalled/deleted — only hidden and suspended at the OS level.
      */
     fun enforcePermanentlyBlockedApps(context: Context) {
         if (!requireDeviceOwner(context)) return
+        val permanent = getPermanentlyBlockedPackages(context)
         val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES)
-        if (whitelist.any { it in PERMANENTLY_BLOCKED_PACKAGES }) {
+        if (whitelist.any { it in permanent }) {
             SecureStorage.putPackageSet(
                 context,
                 SecureStorage.KEY_WHITELIST_PACKAGES,
-                whitelist - PERMANENTLY_BLOCKED_PACKAGES
+                whitelist - permanent
             )
         }
-        val targets = PERMANENTLY_BLOCKED_PACKAGES.toTypedArray()
-        runCatching { dpm(context).setPackagesSuspended(admin(context), targets, true) }
+        val targets = permanent.toTypedArray()
+        try {
+            dpm(context).setPackagesSuspended(admin(context), targets, true)
+        } catch (e: Exception) {
+            Log.w(TAG, "Bulk permanent suspend failed (${e.message}); suspending one by one.")
+            targets.forEach { pkg ->
+                runCatching { dpm(context).setPackagesSuspended(admin(context), arrayOf(pkg), true) }
+            }
+        }
         targets.forEach { pkg ->
             runCatching { dpm(context).setApplicationHidden(admin(context), pkg, true) }
         }
-        suppressNotifications(context, PERMANENTLY_BLOCKED_PACKAGES.toList())
-        Log.i(TAG, "Enforced permanent 24/7 block on ${targets.size} packages: ${targets.joinToString()}")
+        suppressNotifications(context, permanent.toList())
+        Log.i(TAG, "Enforced permanent 24/7 block on ${targets.size} packages (all browsers + YT Music).")
     }
 
     // ── Automated Notification Suppression & Restoration ─────────────────────
@@ -340,12 +527,13 @@ object PolicyEnforcer {
     ) {
         if (!requireDeviceOwner(context) || packages.isEmpty()) return
 
-        val effectivePackages = if (forceIncludePermMuted) {
+        val permanent = getPermanentlyBlockedPackages(context)
+        val effectivePackages = (if (forceIncludePermMuted) {
             packages
         } else {
             val permMuted = SecureStorage.getPackageSet(context, SecureStorage.KEY_PERM_MUTED_NOTIF_APPS)
             if (permMuted.isEmpty()) packages else packages.filterNot { it in permMuted }
-        }
+        }).filterNot { it in permanent }
         if (effectivePackages.isEmpty()) return
 
         // 1. Android 13+ POST_NOTIFICATIONS runtime permission restoration
@@ -479,40 +667,10 @@ object PolicyEnforcer {
         }.onFailure { Log.e(TAG, "unblockAppInstalls: ${it.message}") }
     }
 
-    /**
-     * Temporarily allows Play Store installs ONLY while the bKash-only install gate is open.
-     * Unknown-source APK sideloading remains blocked, Focus Lock stays active, and any
-     * non-bKash app installed is immediately hidden/suspended by PackageAddedReceiver.
-     */
-    fun allowPlayStoreOnlyForBkash(context: Context) {
-        if (!requireDeviceOwner(context)) return
-        runCatching {
-            dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_APPS)
-            dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
-            }
-            val storeDeps = arrayOf(
-                "com.android.vending",
-                "com.android.providers.downloads",
-                "com.android.providers.downloads.ui",
-                "com.google.android.packageinstaller",
-                "com.android.packageinstaller"
-            )
-            unsuspendPackagesRobust(context, storeDeps)
-            storeDeps.forEach { unhideApplication(context, it) }
-            Log.i(TAG, "Banking Play Store gate active — install restrictions & store deps cleared.")
-        }.onFailure { Log.e(TAG, "allowPlayStoreOnlyForBkash: ${it.message}") }
-    }
-
     /** Enforces or clears install restrictions based on whether Focus Lock is strictly active. */
     fun syncInstallRestriction(context: Context) {
         if (shouldEnforceStrictLock(context)) {
-            if (BkashInstallGate.isOpen(context)) {
-                allowPlayStoreOnlyForBkash(context)
-            } else {
-                blockAppInstalls(context)
-            }
+            blockAppInstalls(context)
         } else {
             unblockAppInstalls(context)
         }
@@ -776,14 +934,15 @@ object PolicyEnforcer {
         }
         Log.i(TAG, "Applied setApplicationHidden(true) to ${safeToSuspend.size} packages.")
 
-        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows or bKash gate.
+        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows.
         if (isTempUnlocked) {
             unblockAppInstalls(context)
-        } else if (BkashInstallGate.isOpen(context)) {
-            allowPlayStoreOnlyForBkash(context)
         } else {
             blockAppInstalls(context)
         }
+
+        // 5b. Always enforce permanent 24/7 blocks (all browsers + YouTube Music).
+        enforcePermanentlyBlockedApps(context)
 
         // 6. Prevent uninstalling the kiosk app.
         blockOwnUninstall(context)

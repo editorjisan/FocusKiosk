@@ -83,12 +83,9 @@ open class SetupWizardActivity : AppCompatActivity() {
     private var windowStatusRow: IosRow? = null
     private var windowDoneRow: IosRow? = null
     private var emergencyStatusRow: IosRow? = null
-    private var bkashGateStatusRow: IosRow? = null
     private var lastWindowSync = 0L
     private var renderedWindowOpen = false
     private var renderedEmergencyOpen = false
-    private var renderedBkashOpen = false
-    private var renderedMissingBankingCount = 0
     private var renderedRinging = false
 
     private val ticker = object : Runnable {
@@ -156,7 +153,6 @@ open class SetupWizardActivity : AppCompatActivity() {
         super.onResume()
         if (!::b.isInitialized) return
         com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
-        com.focuskiosk.policy.BkashInstallGate.checkAndSync(this)
         PolicyEnforcer.syncInstallRestriction(this)
         PolicyEnforcer.unrestrictSettingsSilently(this)
         render()
@@ -236,13 +232,10 @@ open class SetupWizardActivity : AppCompatActivity() {
         val (isLocked, unlockAt) = readLockState()
         val now = System.currentTimeMillis()
         com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
-        com.focuskiosk.policy.BkashInstallGate.checkAndSync(this)
         val isWindowActive = WorkWindowScheduler.isWindowActive(this)
         val isEmergencyActive = com.focuskiosk.policy.EmergencyUnlockManager.isActive(this)
         renderedWindowOpen = isWindowActive
         renderedEmergencyOpen = isEmergencyActive
-        renderedBkashOpen = com.focuskiosk.policy.BkashInstallGate.isOpen(this)
-        renderedMissingBankingCount = com.focuskiosk.policy.BkashInstallGate.missingApps(this).size
         renderedRinging = com.focuskiosk.policy.UploadWindowAlarmService.isRinging
 
         if (isLocked && unlockAt in 1..now) {
@@ -269,7 +262,6 @@ open class SetupWizardActivity : AppCompatActivity() {
         windowStatusRow = null
         windowDoneRow = null
         emergencyStatusRow = null
-        bkashGateStatusRow = null
     }
 
     private fun renderSetup() {
@@ -339,7 +331,6 @@ open class SetupWizardActivity : AppCompatActivity() {
         updateBottomPadding()
 
         addLockHero(unlockAt)
-        addBkashInstallSection()
         addUploadWindowStatusSection()
         addEmergencyUnlockSection()
         addNotificationControlSection()
@@ -366,26 +357,10 @@ open class SetupWizardActivity : AppCompatActivity() {
                 row.valueView.setTextColor(Ios.color(this, R.color.ios_orange))
             }
         }
-        if (renderedBkashOpen) {
-            val gateEndMs = com.focuskiosk.policy.BkashInstallGate.endTimeMs(this)
-            if (!com.focuskiosk.policy.BkashInstallGate.isOpen(this, now) || (gateEndMs in 1..now)) {
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) { com.focuskiosk.policy.BkashInstallGate.checkAndSync(this@SetupWizardActivity) }
-                    render()
-                }
-                return
-            }
-            bkashGateStatusRow?.let { row ->
-                row.value = FocusFormat.countdown(gateEndMs - now)
-                row.valueView.setTextColor(Ios.color(this, R.color.ios_green))
-            }
-        }
         // Window opened/closed or upload alarm started/stopped while this screen is visible:
         // redraw so the phone shows "Open Now" and the "Stop Alarm" button right away.
         if (WorkWindowScheduler.isWindowActive(this) != renderedWindowOpen ||
             com.focuskiosk.policy.EmergencyUnlockManager.isActive(this) != renderedEmergencyOpen ||
-            com.focuskiosk.policy.BkashInstallGate.isOpen(this, now) != renderedBkashOpen ||
-            com.focuskiosk.policy.BkashInstallGate.missingApps(this).size != renderedMissingBankingCount ||
             com.focuskiosk.policy.UploadWindowAlarmService.isRinging != renderedRinging) {
             render()
             return
@@ -662,69 +637,6 @@ open class SetupWizardActivity : AppCompatActivity() {
                 }
             }
             .show()
-    }
-
-    private fun addBkashInstallSection() {
-        val missing = com.focuskiosk.policy.BkashInstallGate.missingApps(this)
-        if (missing.isEmpty()) return
-        val isOpen = com.focuskiosk.policy.BkashInstallGate.isOpen(this)
-        val section = form.section(
-            "Reinstall Banking Apps",
-            footer = "Allows downloading bKash & CellFin from Google Play Store only. Focus Lock stays on — any other app installed is blocked immediately, and Play Store locks again automatically after install."
-        )
-        if (isOpen) {
-            val endMs = com.focuskiosk.policy.BkashInstallGate.endTimeMs(this)
-            bkashGateStatusRow = section.row(
-                "Banking Play Store Ready",
-                subtitle = "Auto-locks after install or at " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endMs)),
-                icon = R.drawable.ic_sym_apps,
-                iconColor = R.color.ios_green
-            )
-            missing.forEach { app ->
-                section.row(
-                    "Open ${app.label} in Play Store",
-                    subtitle = app.packageName,
-                    icon = R.drawable.ic_sym_bolt,
-                    iconColor = R.color.ios_blue,
-                    value = "Install",
-                    chevron = true
-                ) {
-                    com.focuskiosk.policy.BkashInstallGate.openPlayStoreFor(this, app.packageName)
-                }
-            }
-            section.buttonRow("Lock Play Store Now", R.color.ios_red, center = true) {
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        com.focuskiosk.policy.BkashInstallGate.close(this@SetupWizardActivity, installedLabel = null)
-                    }
-                    IosHud.show(this@SetupWizardActivity, "Play Store Locked", R.drawable.ic_sym_lock)
-                    render()
-                }
-            }
-        } else {
-            missing.forEach { app ->
-                section.row(
-                    "Download ${app.label} from Play Store",
-                    subtitle = "Only ${app.label} allowed • auto-locks after install",
-                    icon = R.drawable.ic_sym_apps,
-                    iconColor = R.color.ios_blue,
-                    value = "Open",
-                    chevron = true
-                ) {
-                    lifecycleScope.launch {
-                        val opened = withContext(Dispatchers.IO) {
-                            com.focuskiosk.policy.BkashInstallGate.open(this@SetupWizardActivity, app.packageName)
-                        }
-                        render()
-                        if (opened) {
-                            com.focuskiosk.policy.BkashInstallGate.openPlayStoreFor(this@SetupWizardActivity, app.packageName)
-                        } else {
-                            IosHud.show(this@SetupWizardActivity, "${app.label} Ready", R.drawable.ic_sym_lock)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private fun addEmergencyUnlockSection() {

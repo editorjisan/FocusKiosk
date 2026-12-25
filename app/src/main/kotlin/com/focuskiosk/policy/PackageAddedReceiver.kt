@@ -31,9 +31,9 @@ class PackageAddedReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         Thread {
             try {
-                Log.i(TAG, "Package added: $pkg — checking Focus Lock policy.")
-                if (BkashInstallGate.onPackageAdded(appContext, pkg)) {
-                    Log.i(TAG, "Authorized bKash install completed — Play Store re-locked.")
+                Log.i(TAG, "Package added: $pkg — checking permanent browser block & Focus Lock policy.")
+                if (PolicyEnforcer.handleNewlyInstalledPermanentBlock(appContext, pkg)) {
+                    Log.i(TAG, "Permanently blocked newly installed browser/app: $pkg")
                     return@Thread
                 }
                 PolicyEnforcer.lockNewlyInstalledPackageIfNeeded(appContext, pkg)

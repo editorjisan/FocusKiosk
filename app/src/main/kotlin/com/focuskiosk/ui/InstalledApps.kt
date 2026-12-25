@@ -22,6 +22,7 @@ object InstalledApps {
         for (resolve in resolveInfos) {
             val pkg = resolve.activityInfo?.packageName ?: continue
             if (pkg == context.packageName || !seen.add(pkg)) continue
+            if (com.focuskiosk.policy.PolicyEnforcer.isPermanentlyBlocked(context, pkg)) continue
             runCatching { list.add(AppInfo(pkg, resolve.loadLabel(pm).toString(), resolve.loadIcon(pm))) }
         }
         // The Google app has no launcher entry on some builds but users still expect to allow it.
