@@ -59,8 +59,8 @@ object SecureStorage {
     const val KEY_EMERGENCY_UNLOCK_END_MS   = "emergency_unlock_end_ms"
     const val KEY_EMERGENCY_UNLOCK_LAST_DAY = "emergency_unlock_last_day" // YYYY-MM-DD local date
 
-    // ── bKash-Only Play Store Install Gate (max 10 min, auto-closes on install) ─
-    const val KEY_BKASH_GATE_END_MS         = "bkash_gate_end_ms"
+    // ── Dynamically Discovered Browser Packages (persisted so hidden browsers stay blocked) ─
+    const val KEY_DISCOVERED_BROWSERS       = "discovered_browser_packages"
 
     // ── Permanent OS-Level Notification Mute (survives Focus Lock & reboot) ─
     const val KEY_PERM_MUTED_NOTIF_APPS     = "perm_muted_notif_apps"

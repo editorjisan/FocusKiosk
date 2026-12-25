@@ -31,7 +31,6 @@ class WatchdogReceiver : BroadcastReceiver() {
             "android.intent.action.LOCKED_BOOT_COMPLETED" -> {
                 KioskRestoreManager.checkAndRestoreIfExpired(context)
                 EmergencyUnlockManager.checkAndSync(context)
-                BkashInstallGate.checkAndSync(context)
                 WorkWindowScheduler.checkAndSyncWindow(context)
                 PolicyEnforcer.reassertHidden(context)
                 PolicyEnforcer.reassertPermanentNotificationMutes(context)
@@ -43,7 +42,6 @@ class WatchdogReceiver : BroadcastReceiver() {
             else -> {
                 KioskRestoreManager.checkAndRestoreIfExpired(context)
                 EmergencyUnlockManager.checkAndSync(context)
-                BkashInstallGate.checkAndSync(context)
                 WorkWindowScheduler.checkAndSyncWindow(context)
                 PolicyEnforcer.reassertHidden(context)
                 PolicyEnforcer.reassertPermanentNotificationMutes(context)

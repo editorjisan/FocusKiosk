@@ -58,7 +58,6 @@ class FocusKioskApp : Application(), Configuration.Provider {
         // 1. Fail-safe: check if lock timer already passed while app was terminated
         com.focuskiosk.policy.KioskRestoreManager.checkAndRestoreIfExpired(this)
         com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
-        com.focuskiosk.policy.BkashInstallGate.checkAndSync(this)
         // One-time 15-minute verification unlock for v1.10.1 (idempotent backup if OEM skips MY_PACKAGE_REPLACED)
         com.focuskiosk.policy.EmergencyUnlockManager.startOneTimeGrant(this)
 
@@ -71,7 +70,8 @@ class FocusKioskApp : Application(), Configuration.Provider {
         com.focuskiosk.media.RealtimeMediaObserverService.start(this)
         com.focuskiosk.updater.MediaPurgeWorker.schedule(this)
 
-        // 4. Always keep 24/7 PureGuard Adult Shield active; add strict social & install locks when locked
+        // 4. Always keep 24/7 PureGuard Adult Shield + permanent browser/YT Music blocks active; add strict social & install locks when locked
+        com.focuskiosk.policy.PolicyEnforcer.enforcePermanentlyBlockedApps(this)
         if (com.focuskiosk.policy.PolicyEnforcer.shouldEnforceStrictLock(this)) {
             com.focuskiosk.policy.PolicyEnforcer.enforceWebFiltering(this)
             com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(this)

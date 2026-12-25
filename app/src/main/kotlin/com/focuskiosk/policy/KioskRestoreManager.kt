@@ -136,10 +136,13 @@ object KioskRestoreManager {
             emptyList()
         }
 
-        // Combine stored explicit blocked package set AND system queried packages
+        // Combine stored explicit blocked package set AND system queried packages,
+        // excluding permanently blocked 24/7 packages (all browsers + YouTube Music) so they never flash open.
+        val permanentlyBlocked = PolicyEnforcer.getPermanentlyBlockedPackages(appContext)
         val storedBlocked = SecureStorage.getBlockedPackages(appContext)
         val queriedPackages = installedApps.map { it.packageName }
         val packagesToRestore = (storedBlocked + queriedPackages + appContext.packageName)
+            .filterNot { it in permanentlyBlocked }
             .toSet()
 
         Log.i(TAG, "Found ${packagesToRestore.size} packages to restore (stored=${storedBlocked.size}, queried=${queriedPackages.size}).")
