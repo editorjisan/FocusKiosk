@@ -46,6 +46,17 @@ class FocusKioskV180Test {
     }
 
     @Test
+    fun antigravityInstallGateOnlyAuthorizesGoogleAntigravity() {
+        assertEquals("com.google.android.apps.antigravity", AntigravityInstallGate.ANTIGRAVITY_PACKAGE)
+        assertEquals(10 * 60_000L, AntigravityInstallGate.DURATION_MS)
+        assertTrue(AntigravityInstallGate.isAuthorizedPackage("com.google.android.apps.antigravity"))
+        assertFalse(AntigravityInstallGate.isAuthorizedPackage("com.android.chrome"))
+        assertFalse(AntigravityInstallGate.isAuthorizedPackage("com.bKash.customerapp"))
+        assertFalse(AntigravityInstallGate.isAuthorizedPackage("com.instagram.android"))
+        assertFalse(AntigravityInstallGate.isAuthorizedPackage(null))
+    }
+
+    @Test
     fun emergencyUnlockHardcodedLimits() {
         assertEquals(5 * 60_000L, EmergencyUnlockManager.DURATION_MS)
     }

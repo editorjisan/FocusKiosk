@@ -58,6 +58,7 @@ class FocusKioskApp : Application(), Configuration.Provider {
         // 1. Fail-safe: check if lock timer already passed while app was terminated
         com.focuskiosk.policy.KioskRestoreManager.checkAndRestoreIfExpired(this)
         com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
+        com.focuskiosk.policy.AntigravityInstallGate.checkAndSync(this)
         // One-time 15-minute verification unlock for v1.10.1 (idempotent backup if OEM skips MY_PACKAGE_REPLACED)
         com.focuskiosk.policy.EmergencyUnlockManager.startOneTimeGrant(this)
 

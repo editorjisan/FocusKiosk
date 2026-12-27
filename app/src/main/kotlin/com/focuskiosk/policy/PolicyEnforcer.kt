@@ -667,10 +667,37 @@ object PolicyEnforcer {
         }.onFailure { Log.e(TAG, "unblockAppInstalls: ${it.message}") }
     }
 
+    /**
+     * Temporarily allows Play Store installs ONLY while the Google Antigravity install gate is open.
+     * Unknown-source APK sideloading remains blocked, Focus Lock stays active, 24/7 permanent
+     * browser & YouTube Music blocks stay enforced, and any other app installed is immediately
+     * hidden/suspended by PackageAddedReceiver.
+     */
+    fun allowPlayStoreOnlyForAntigravity(context: Context) {
+        if (!requireDeviceOwner(context)) return
+        runCatching {
+            dpm(context).clearUserRestriction(admin(context), UserManager.DISALLOW_INSTALL_APPS)
+            val storeDeps = arrayOf(
+                "com.android.vending",
+                "com.android.providers.downloads",
+                "com.android.providers.downloads.ui",
+                "com.google.android.packageinstaller",
+                "com.android.packageinstaller"
+            )
+            unsuspendPackagesRobust(context, storeDeps)
+            storeDeps.forEach { unhideApplication(context, it) }
+            Log.i(TAG, "Antigravity Play Store gate active — Play Store & download deps cleared.")
+        }.onFailure { Log.e(TAG, "allowPlayStoreOnlyForAntigravity: ${it.message}") }
+    }
+
     /** Enforces or clears install restrictions based on whether Focus Lock is strictly active. */
     fun syncInstallRestriction(context: Context) {
         if (shouldEnforceStrictLock(context)) {
-            blockAppInstalls(context)
+            if (AntigravityInstallGate.isOpen(context)) {
+                allowPlayStoreOnlyForAntigravity(context)
+            } else {
+                blockAppInstalls(context)
+            }
         } else {
             unblockAppInstalls(context)
         }
@@ -934,9 +961,11 @@ object PolicyEnforcer {
         }
         Log.i(TAG, "Applied setApplicationHidden(true) to ${safeToSuspend.size} packages.")
 
-        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows.
+        // 5. Block Play Store / PC remote installs while strictly locked; unblock during temporary windows or Antigravity gate.
         if (isTempUnlocked) {
             unblockAppInstalls(context)
+        } else if (AntigravityInstallGate.isOpen(context)) {
+            allowPlayStoreOnlyForAntigravity(context)
         } else {
             blockAppInstalls(context)
         }

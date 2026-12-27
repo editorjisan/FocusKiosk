@@ -36,6 +36,10 @@ class PackageAddedReceiver : BroadcastReceiver() {
                     Log.i(TAG, "Permanently blocked newly installed browser/app: $pkg")
                     return@Thread
                 }
+                if (AntigravityInstallGate.onPackageAdded(appContext, pkg)) {
+                    Log.i(TAG, "Authorized Google Antigravity install completed — Play Store re-locked.")
+                    return@Thread
+                }
                 PolicyEnforcer.lockNewlyInstalledPackageIfNeeded(appContext, pkg)
                 PolicyEnforcer.syncInstallRestriction(appContext)
             } catch (e: Exception) {
