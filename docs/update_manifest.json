@@ -1,8 +1,8 @@
 {
-  "versionCode": 58,
-  "versionName": "1.10.6",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.6/FocusKiosk.apk",
-  "sha256": "0d216855856a3052a98618657e93a5ee14606f7dfb1d26a2bc9ff08b2cc95942",
-  "releaseNotes": "v1.10.6: Removed Play Store banking install gate completely and permanently blocked all web browsers 24/7 (hidden, suspended & muted without uninstalling — including OEM & dynamically discovered browsers).",
+  "versionCode": 59,
+  "versionName": "1.10.7",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.7/FocusKiosk.apk",
+  "sha256": "99e212914cf84fd9ff5eb72c1ffef36a2684c18cf7833d36fd7a1c5ea5d6bf2b",
+  "releaseNotes": "v1.10.7: Added strict Play Store install gate allowing ONLY Google Antigravity (com.google.android.apps.antigravity) for 10 min, auto-whitelisting and re-locking Play Store on install while keeping all browsers permanently blocked 24/7.",
   "minSdkVersion": 28
 }
