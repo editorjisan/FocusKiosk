@@ -1,8 +1,8 @@
 {
-  "versionCode": 59,
-  "versionName": "1.10.7",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.7/FocusKiosk.apk",
-  "sha256": "99e212914cf84fd9ff5eb72c1ffef36a2684c18cf7833d36fd7a1c5ea5d6bf2b",
-  "releaseNotes": "v1.10.7: Added strict Play Store install gate allowing ONLY Google Antigravity (com.google.android.apps.antigravity) for 10 min, auto-whitelisting and re-locking Play Store on install while keeping all browsers permanently blocked 24/7.",
+  "versionCode": 60,
+  "versionName": "1.10.8",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.8/FocusKiosk.apk",
+  "sha256": "5c84ba0677e5175baa957363c990355de5498eb702b8a02e830d3deae7a2f9e1",
+  "releaseNotes": "v1.10.8: One-time 24-hour full deactivation — suspends all Focus Locks, browser blocks, Adult Shield, Private DNS, and install restrictions for 24 hours, then auto-restores protection.",
   "minSdkVersion": 28
 }
