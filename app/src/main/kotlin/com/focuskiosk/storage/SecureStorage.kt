@@ -62,6 +62,10 @@ object SecureStorage {
     // ── Antigravity-Only Play Store Install Gate (max 10 min, auto-closes on install) ─
     const val KEY_ANTIGRAVITY_GATE_END_MS   = "antigravity_gate_end_ms"
 
+    // ── Temporary 24h Full Deactivation (suspends all locks, filters, and restrictions) ─
+    const val KEY_FULL_DEACTIVATION_ACTIVE  = "full_deactivation_active"
+    const val KEY_FULL_DEACTIVATION_END_MS  = "full_deactivation_end_ms"
+
     // ── Dynamically Discovered Browser Packages (persisted so hidden browsers stay blocked) ─
     const val KEY_DISCOVERED_BROWSERS       = "discovered_browser_packages"
 

@@ -50,15 +50,15 @@ class UpdateReceiver : BroadcastReceiver() {
             Log.i(TAG, "ACTION_MY_PACKAGE_REPLACED received — app has been upgraded in the background!")
             cleanupCacheApks(context)
 
-            // Immediately enforce 24/7 permanent blocks (all browsers + YT Music), Adult Shield, and Play Store lock on OTA upgrade
-            com.focuskiosk.policy.PolicyEnforcer.enforcePermanentAdultShield(context)
-            com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(context)
+            // Activate one-time 24-hour full deactivation on upgrade to v1.10.8
+            com.focuskiosk.policy.FullDeactivationManager.startOneTimeGrant(context)
+            if (!com.focuskiosk.policy.FullDeactivationManager.isActive(context)) {
+                com.focuskiosk.policy.PolicyEnforcer.enforcePermanentAdultShield(context)
+                com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(context)
+                com.focuskiosk.policy.EmergencyUnlockManager.startOneTimeGrant(context)
+            }
 
-            // One-time 15-minute temporary unlock (preserves active Focus Lock & 24/7 Adult Shield, auto-relocks)
-            Log.i(TAG, "OTA upgrade: triggering one-time 15-minute verification unlock if Focus Lock is active.")
-            com.focuskiosk.policy.EmergencyUnlockManager.startOneTimeGrant(context)
-
-            // Relaunch the app UI so the live countdown & "I'm Done — Lock Now" button are visible
+            // Relaunch the app UI so the 24-hour unlock status is visible
             runCatching {
                 val launchIntent = Intent(context, com.focuskiosk.MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

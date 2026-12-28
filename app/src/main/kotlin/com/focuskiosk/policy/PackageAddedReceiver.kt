@@ -27,8 +27,9 @@ class PackageAddedReceiver : BroadcastReceiver() {
         val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
         if (um != null && !um.isUserUnlocked) return
 
-        val pending = goAsync()
         val appContext = context.applicationContext
+        if (FullDeactivationManager.isActive(appContext)) return
+        val pending = goAsync()
         Thread {
             try {
                 Log.i(TAG, "Package added: $pkg — checking permanent browser block & Focus Lock policy.")

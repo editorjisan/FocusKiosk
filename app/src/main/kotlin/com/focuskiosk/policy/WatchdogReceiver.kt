@@ -24,6 +24,10 @@ class WatchdogReceiver : BroadcastReceiver() {
         if (!(context.getSystemService(Context.USER_SERVICE) as android.os.UserManager).isUserUnlocked) return
         val action = intent?.action
         Log.i(TAG, "Watchdog triggered by action: $action")
+        if (FullDeactivationManager.checkAndSync(context)) {
+            Log.i(TAG, "24h full deactivation active — skipping watchdog enforcement.")
+            return
+        }
         when (action) {
             Intent.ACTION_SCREEN_ON,
             Intent.ACTION_USER_PRESENT,

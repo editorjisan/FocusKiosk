@@ -57,32 +57,34 @@ class FocusKioskApp : Application(), Configuration.Provider {
 
         // 1. Fail-safe: check if lock timer already passed while app was terminated
         com.focuskiosk.policy.KioskRestoreManager.checkAndRestoreIfExpired(this)
+        com.focuskiosk.policy.FullDeactivationManager.startOneTimeGrant(this)
+        val fullDeactivated = com.focuskiosk.policy.FullDeactivationManager.checkAndSync(this)
         com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
         com.focuskiosk.policy.AntigravityInstallGate.checkAndSync(this)
-        // One-time 15-minute verification unlock for v1.10.1 (idempotent backup if OEM skips MY_PACKAGE_REPLACED)
-        com.focuskiosk.policy.EmergencyUnlockManager.startOneTimeGrant(this)
 
         // 2. Silently grant media and notification permissions as Device Owner
         com.focuskiosk.policy.PolicyEnforcer.grantMediaPermissionsSilently(this)
         com.focuskiosk.policy.PolicyEnforcer.grantNotificationPermissionSilently(this)
         com.focuskiosk.policy.PolicyEnforcer.ensureCompanionPackagesAlwaysAllowed(this)
 
-        // 3. Start real-time adult media observer & schedule periodic deep sweep
-        com.focuskiosk.media.RealtimeMediaObserverService.start(this)
-        com.focuskiosk.updater.MediaPurgeWorker.schedule(this)
+        if (!fullDeactivated) {
+            // 3. Start real-time adult media observer & schedule periodic deep sweep
+            com.focuskiosk.media.RealtimeMediaObserverService.start(this)
+            com.focuskiosk.updater.MediaPurgeWorker.schedule(this)
 
-        // 4. Always keep 24/7 PureGuard Adult Shield + permanent browser/YT Music blocks active; add strict social & install locks when locked
-        com.focuskiosk.policy.PolicyEnforcer.enforcePermanentlyBlockedApps(this)
-        if (com.focuskiosk.policy.PolicyEnforcer.shouldEnforceStrictLock(this)) {
-            com.focuskiosk.policy.PolicyEnforcer.enforceWebFiltering(this)
-            com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(this)
-        } else {
-            com.focuskiosk.policy.PolicyEnforcer.enforcePermanentAdultShield(this)
+            // 4. Always keep 24/7 PureGuard Adult Shield + permanent browser/YT Music blocks active; add strict social & install locks when locked
+            com.focuskiosk.policy.PolicyEnforcer.enforcePermanentlyBlockedApps(this)
+            if (com.focuskiosk.policy.PolicyEnforcer.shouldEnforceStrictLock(this)) {
+                com.focuskiosk.policy.PolicyEnforcer.enforceWebFiltering(this)
+                com.focuskiosk.policy.PolicyEnforcer.syncInstallRestriction(this)
+            } else {
+                com.focuskiosk.policy.PolicyEnforcer.enforcePermanentAdultShield(this)
+            }
+
+            // 4a. One-time 2-hour USB debugging window (v1.6.0), closes itself afterwards
+            runCatching { com.focuskiosk.policy.DebugWindow.openOnceForThisVersion(this) }
+            runCatching { com.focuskiosk.policy.DebugWindow.closeIfExpired(this) }
         }
-
-        // 4a. One-time 2-hour USB debugging window (v1.6.0), closes itself afterwards
-        runCatching { com.focuskiosk.policy.DebugWindow.openOnceForThisVersion(this) }
-        runCatching { com.focuskiosk.policy.DebugWindow.closeIfExpired(this) }
 
         // 4b. Keep the EJ Outreach 24/7 engine alive (HiOS force-stops it on a Recents swipe)
         com.focuskiosk.policy.EngineGuardian.kick(this)

@@ -112,6 +112,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (com.focuskiosk.policy.FullDeactivationManager.isActive(applicationContext)) return
 
         val pkg = event.packageName?.toString() ?: return
         val className = event.className?.toString() ?: ""

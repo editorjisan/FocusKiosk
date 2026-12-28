@@ -322,6 +322,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- 24-HOUR FULL DEACTIVATION AUTO-RESTORE RECEIVER -->
+        <receiver
+            android:name=".policy.FullDeactivationReceiver"
+            android:exported="false"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="com.focuskiosk.policy.ACTION_FULL_DEACTIVATION_END" />
+            </intent-filter>
+        </receiver>
+
         <!-- PACKAGE ADDED RECEIVER (Double-Lock: instantly hides/suspends any remote PC Play Store install) -->
         <receiver
             android:name=".policy.PackageAddedReceiver"

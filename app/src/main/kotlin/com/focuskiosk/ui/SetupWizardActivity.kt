@@ -87,6 +87,7 @@ open class SetupWizardActivity : AppCompatActivity() {
     private var lastWindowSync = 0L
     private var renderedWindowOpen = false
     private var renderedEmergencyOpen = false
+    private var renderedFullDeactivated = false
     private var renderedAntigravityOpen = false
     private var renderedAntigravityInstalled = false
     private var renderedRinging = false
@@ -235,17 +236,21 @@ open class SetupWizardActivity : AppCompatActivity() {
 
         val (isLocked, unlockAt) = readLockState()
         val now = System.currentTimeMillis()
+        val isFullDeactivated = com.focuskiosk.policy.FullDeactivationManager.checkAndSync(this, now)
         com.focuskiosk.policy.EmergencyUnlockManager.checkAndSync(this)
         com.focuskiosk.policy.AntigravityInstallGate.checkAndSync(this)
         val isWindowActive = WorkWindowScheduler.isWindowActive(this)
         val isEmergencyActive = com.focuskiosk.policy.EmergencyUnlockManager.isActive(this)
+        renderedFullDeactivated = isFullDeactivated
         renderedWindowOpen = isWindowActive
         renderedEmergencyOpen = isEmergencyActive
         renderedAntigravityOpen = com.focuskiosk.policy.AntigravityInstallGate.isOpen(this)
         renderedAntigravityInstalled = com.focuskiosk.policy.AntigravityInstallGate.isAppInstalled(this)
         renderedRinging = com.focuskiosk.policy.UploadWindowAlarmService.isRinging
 
-        if (isLocked && unlockAt in 1..now) {
+        if (isFullDeactivated) {
+            renderFullDeactivationActive(com.focuskiosk.policy.FullDeactivationManager.endTimeMs(this))
+        } else if (isLocked && unlockAt in 1..now) {
             Log.i("SetupWizard", "Unlock time reached — restoring apps.")
             KioskRestoreManager.restoreAllApps(this)
             renderSetup()
@@ -286,6 +291,32 @@ open class SetupWizardActivity : AppCompatActivity() {
         addProtectionSection()
         addAlarmSection()
         addPortalSection()
+    }
+
+    private fun renderFullDeactivationActive(endMs: Long) {
+        lockedUntil = endMs
+        resetLiveViews()
+        b.tvHeaderSubtitle.text = "FocusKiosk is completely inactive for 24 hours. All apps, browsers, and installs are unlocked."
+        b.bottomBar.visibility = View.GONE
+        updateBottomPadding()
+
+        val section = form.section(
+            "24h Full Unlock Active",
+            footer = "All locks, browser blocks, Adult Shield, and install restrictions are disabled until this timer ends."
+        )
+        section.row(
+            "Unlocked Until",
+            subtitle = SimpleDateFormat("EEEE, MMM d 'at' h:mm a", Locale.getDefault()).format(Date(endMs)),
+            icon = R.drawable.ic_sym_bolt,
+            iconColor = R.color.ios_green
+        )
+        section.buttonRow("Re-enable Protection Now", R.color.ios_blue, center = true) {
+            com.focuskiosk.policy.FullDeactivationManager.deactivateAndRestoreProtection(this)
+            refreshUiState()
+        }
+        addAlarmSection()
+        addUpdateSection()
+        onTick()
     }
 
     private fun renderUploadWindowActive(unlockAt: Long) {

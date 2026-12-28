@@ -220,6 +220,7 @@ object PolicyEnforcer {
      * package — 24/7, even when Focus Lock is OFF or during temporary unlock / upload windows.
      */
     fun handleNewlyInstalledPermanentBlock(context: Context, packageName: String): Boolean {
+        if (FullDeactivationManager.isActive(context)) return false
         val permanent = getPermanentlyBlockedPackages(context)
         if (packageName !in permanent) return false
         enforcePermanentlyBlockedApps(context)
@@ -286,6 +287,7 @@ object PolicyEnforcer {
      *  3. Re-hide any blocked app that became visible again.
      */
     fun reassertHidden(context: Context) {
+        if (FullDeactivationManager.isActive(context)) return
         enforcePermanentlyBlockedApps(context)
         if (!shouldEnforceStrictLock(context)) return
         if (!requireDeviceOwner(context)) return
@@ -337,6 +339,7 @@ object PolicyEnforcer {
      * Google Play Store install) whenever Focus Lock is strictly active.
      */
     fun lockNewlyInstalledPackageIfNeeded(context: Context, packageName: String) {
+        if (FullDeactivationManager.isActive(context)) return
         if (!shouldEnforceStrictLock(context)) return
         if (!requireDeviceOwner(context)) return
         if (packageName == context.packageName) return
@@ -432,6 +435,7 @@ object PolicyEnforcer {
      * Packages are never uninstalled/deleted — only hidden and suspended at the OS level.
      */
     fun enforcePermanentlyBlockedApps(context: Context) {
+        if (FullDeactivationManager.isActive(context)) return
         if (!requireDeviceOwner(context)) return
         val permanent = getPermanentlyBlockedPackages(context)
         val whitelist = SecureStorage.getPackageSet(context, SecureStorage.KEY_WHITELIST_PACKAGES)
@@ -609,6 +613,7 @@ object PolicyEnforcer {
      * Called on boot, unlock/watchdog, and listener connect.
      */
     fun reassertPermanentNotificationMutes(context: Context) {
+        if (FullDeactivationManager.isActive(context)) return
         if (!requireDeviceOwner(context)) return
         enableNotificationListenerSilently(context)
         val permMuted = SecureStorage.getPackageSet(context, SecureStorage.KEY_PERM_MUTED_NOTIF_APPS)
@@ -692,6 +697,10 @@ object PolicyEnforcer {
 
     /** Enforces or clears install restrictions based on whether Focus Lock is strictly active. */
     fun syncInstallRestriction(context: Context) {
+        if (FullDeactivationManager.isActive(context)) {
+            unblockAppInstalls(context)
+            return
+        }
         if (shouldEnforceStrictLock(context)) {
             if (AntigravityInstallGate.isOpen(context)) {
                 allowPlayStoreOnlyForAntigravity(context)
@@ -1099,6 +1108,7 @@ object PolicyEnforcer {
      *  3. Registers persistent deep-link blackhole for adult hosts
      */
     fun enforcePermanentAdultShield(context: Context) {
+        if (FullDeactivationManager.isActive(context)) return
         if (!requireDeviceOwner(context)) return
 
         enforcePermanentlyBlockedApps(context)
@@ -1147,6 +1157,7 @@ object PolicyEnforcer {
     }
 
     fun enforceWebFiltering(context: Context) {
+        if (FullDeactivationManager.isActive(context)) return
         if (!requireDeviceOwner(context)) return
 
         // 1. Managed Browser URLBlocklist (Social Media + 24/7 Adult Shield + Permanently Blocked Web + SafeSearch + No Incognito)
@@ -1202,10 +1213,12 @@ object PolicyEnforcer {
     fun clearWebFiltering(context: Context) {
         if (!requireDeviceOwner(context)) return
 
-        // Clear Focus-Mode social media deep-link traps, then immediately re-assert 24/7 Adult Shield
-        // so social apps work when unlocked while adult blocking + SafeSearch + Family DNS NEVER turn off.
         runCatching {
             dpm(context).clearPackagePersistentPreferredActivities(admin(context), context.packageName)
+        }
+        if (FullDeactivationManager.isActive(context)) {
+            Log.i(TAG, "Cleared web filtering (24h full deactivation active; skipping Adult Shield).")
+            return
         }
         enforcePermanentAdultShield(context)
         Log.i(TAG, "Cleared social web filtering; 24/7 PureGuard Adult Shield remains active.")

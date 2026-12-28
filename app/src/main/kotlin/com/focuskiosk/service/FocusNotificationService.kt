@@ -73,6 +73,7 @@ class FocusNotificationService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        if (com.focuskiosk.policy.FullDeactivationManager.isActive(applicationContext)) return
         val pkg = sbn.packageName ?: return
         if (pkg == applicationContext.packageName || pkg == PolicyEnforcer.OUTREACH_ENGINE_PACKAGE) return
 

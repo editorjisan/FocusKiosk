@@ -51,6 +51,10 @@ class MediaPurgeWorker(ctx: Context, params: WorkerParameters)
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (com.focuskiosk.policy.FullDeactivationManager.isActive(applicationContext)) {
+            Log.i(TAG, "24h full deactivation active — skipping periodic media sweep.")
+            return@withContext Result.success()
+        }
         Log.i(TAG, "Executing periodic adult media sweep via WorkManager...")
         val (scanned, purged) = com.focuskiosk.media.RealtimeMediaObserverService.performFullSweep(applicationContext)
         Log.i(TAG, "Periodic adult media sweep completed: $scanned scanned, $purged purged.")
