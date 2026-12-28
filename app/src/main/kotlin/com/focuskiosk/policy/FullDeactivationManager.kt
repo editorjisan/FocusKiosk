@@ -181,6 +181,7 @@ object FullDeactivationManager {
                 dpm.setGlobalSetting(admin, "private_dns_mode", "opportunistic")
                 dpm.setGlobalSetting(admin, "private_dns_specifier", "")
             }
+            Unit
         }
 
         // 5. Ensure all installed & permanently-blocked packages are unhidden, unsuspended, and unmuted

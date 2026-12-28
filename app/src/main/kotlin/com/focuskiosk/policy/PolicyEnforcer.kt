@@ -1043,7 +1043,7 @@ object PolicyEnforcer {
 
     // ── Web & Deep Link Filtering ─────────────────────────────────────────────
 
-    private val MANAGED_BROWSERS = listOf(
+    val MANAGED_BROWSERS = listOf(
         "com.android.chrome",
         "com.chrome.beta",
         "com.google.android.apps.chrome",

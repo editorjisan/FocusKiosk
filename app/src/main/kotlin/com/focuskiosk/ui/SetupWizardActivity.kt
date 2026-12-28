@@ -312,7 +312,7 @@ open class SetupWizardActivity : AppCompatActivity() {
         )
         section.buttonRow("Re-enable Protection Now", R.color.ios_blue, center = true) {
             com.focuskiosk.policy.FullDeactivationManager.deactivateAndRestoreProtection(this)
-            refreshUiState()
+            render()
         }
         addAlarmSection()
         addUpdateSection()
