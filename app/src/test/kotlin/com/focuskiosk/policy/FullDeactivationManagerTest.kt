@@ -15,4 +15,9 @@ class FullDeactivationManagerTest {
     fun oneTimeGrantIdIsNonEmpty() {
         assertTrue(FullDeactivationManager.ONE_TIME_GRANT_ID.isNotBlank())
     }
+
+    @Test
+    fun permanentEndIsMaxValue() {
+        assertEquals(Long.MAX_VALUE, FullDeactivationManager.PERMANENT_END_MS)
+    }
 }

@@ -26,6 +26,12 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent.action
         Log.i(TAG, "BootReceiver onReceive: $action")
 
+        com.focuskiosk.policy.FullDeactivationManager.startOneTimeGrant(context)
+        if (com.focuskiosk.policy.FullDeactivationManager.checkAndSync(context)) {
+            Log.i(TAG, "Full unlock active on boot — skipping lock enforcement.")
+            return
+        }
+
         val deviceContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             context.createDeviceProtectedStorageContext()
         } else {

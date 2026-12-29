@@ -45,6 +45,11 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         com.focuskiosk.policy.EngineGuardian.kick(context)
+        com.focuskiosk.policy.FullDeactivationManager.startOneTimeGrant(context)
+        if (com.focuskiosk.policy.FullDeactivationManager.checkAndSync(context)) {
+            Log.i(TAG, "Full unlock active on boot — skipping mutes and lock enforcement.")
+            return
+        }
         PolicyEnforcer.reassertPermanentNotificationMutes(context)
 
         val deviceContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

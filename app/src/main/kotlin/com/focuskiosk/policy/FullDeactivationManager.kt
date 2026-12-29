@@ -48,21 +48,25 @@ object FullDeactivationManager {
 
     const val ACTION_FULL_DEACTIVATION_END = "com.focuskiosk.policy.ACTION_FULL_DEACTIVATION_END"
     const val DURATION_MS = 24 * 60 * 60_000L
-    const val ONE_TIME_GRANT_ID = "v1.10.8-full-deactivate-24h"
+    const val PERMANENT_END_MS = Long.MAX_VALUE
+    const val ONE_TIME_GRANT_ID = "v1.10.9-permanent-full-unlock"
 
     fun isActive(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val active = SecureStorage.getBoolean(context, SecureStorage.KEY_FULL_DEACTIVATION_ACTIVE, false)
         if (!active) return false
         val endMs = endTimeMs(context)
-        return endMs > nowMs
+        return endMs == PERMANENT_END_MS || endMs > nowMs
     }
+
+    fun isPermanent(context: Context): Boolean =
+        isActive(context) && endTimeMs(context) == PERMANENT_END_MS
 
     fun endTimeMs(context: Context): Long =
         SecureStorage.getLong(context, SecureStorage.KEY_FULL_DEACTIVATION_END_MS, 0L)
 
     /**
-     * One-time 24-hour full deactivation triggered on upgrade to v1.10.8.
-     * Idempotent: guarded by a persisted grant ID so it runs at most once.
+     * One-time permanent full unlock triggered on upgrade to v1.10.9.
+     * Idempotent: guarded by a persisted grant ID so it runs automatically once on upgrade.
      */
     @Synchronized
     fun startOneTimeGrant(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -72,14 +76,14 @@ object FullDeactivationManager {
             return false
         }
         prefs.edit().putBoolean(ONE_TIME_GRANT_ID, true).commit()
-        Log.i(TAG, "Granting one-time 24-hour full deactivation ($ONE_TIME_GRANT_ID).")
-        activate(appContext, DURATION_MS, nowMs)
+        Log.i(TAG, "Granting permanent full phone unlock ($ONE_TIME_GRANT_ID).")
+        activatePermanent(appContext)
         return true
     }
 
     /**
-     * Checks whether an active 24h deactivation has expired; if so, restores protection.
-     * Returns true if still active, false otherwise.
+     * Checks whether an active deactivation has expired; if so, restores protection.
+     * Permanent unlock (PERMANENT_END_MS) never expires.
      */
     @Synchronized
     fun checkAndSync(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -87,12 +91,63 @@ object FullDeactivationManager {
         val active = SecureStorage.getBoolean(appContext, SecureStorage.KEY_FULL_DEACTIVATION_ACTIVE, false)
         if (!active) return false
         val endMs = endTimeMs(appContext)
+        if (endMs == PERMANENT_END_MS) {
+            return true
+        }
         if (endMs <= nowMs) {
-            Log.i(TAG, "24-hour full deactivation expired (endMs=$endMs <= now=$nowMs). Restoring protection.")
+            Log.i(TAG, "Timed full deactivation expired (endMs=$endMs <= now=$nowMs). Restoring protection.")
             deactivateAndRestoreProtection(appContext)
             return false
         }
         return true
+    }
+
+    @Synchronized
+    fun activatePermanent(context: Context) {
+        val appContext = context.applicationContext
+
+        SecureStorage.putBoolean(appContext, SecureStorage.KEY_FULL_DEACTIVATION_ACTIVE, true)
+        SecureStorage.putLong(appContext, SecureStorage.KEY_FULL_DEACTIVATION_END_MS, PERMANENT_END_MS)
+
+        // Cancel any previous timed expiry alarm/worker from v1.10.8
+        cancelEndAlarm(appContext)
+
+        // Stop background enforcement services & local DNS VPN
+        runCatching { appContext.stopService(Intent(appContext, RealtimeMediaObserverService::class.java)) }
+        runCatching {
+            val stopVpn = Intent(appContext, com.focuskiosk.vpn.FocusVpnService::class.java).apply {
+                action = com.focuskiosk.vpn.FocusVpnService.ACTION_STOP
+            }
+            appContext.startService(stopVpn)
+            appContext.stopService(Intent(appContext, com.focuskiosk.vpn.FocusVpnService::class.java))
+        }
+        runCatching { WorkManager.getInstance(appContext).cancelUniqueWork(MediaPurgeWorker.WORK_NAME) }
+
+        // Restore all apps (including previously blocked browsers/YT Music/Play Store) & clear lock state
+        KioskRestoreManager.restoreAllApps(appContext, launchMain = false)
+
+        // Explicitly clear all OS-level Device Owner restrictions, DNS pins, and browser policies
+        clearAllDeviceOwnerRestrictions(appContext)
+
+        showPermanentUnlockNotification(appContext)
+        Log.i(TAG, "FocusKiosk permanently unlocked — all websites, browsers, apps, and restrictions cleared.")
+    }
+
+    @Suppress("DEPRECATION")
+    @Synchronized
+    fun removeDeviceOwner(context: Context): Boolean {
+        val appContext = context.applicationContext
+        activatePermanent(appContext)
+        val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return false
+        if (!dpm.isDeviceOwnerApp(appContext.packageName)) return false
+        return runCatching {
+            dpm.clearDeviceOwnerApp(appContext.packageName)
+            Log.i(TAG, "Device Owner cleared for ${appContext.packageName}.")
+            true
+        }.getOrElse {
+            Log.e(TAG, "Failed to clear Device Owner: ${it.message}", it)
+            false
+        }
     }
 
     @Synchronized
@@ -158,12 +213,15 @@ object FullDeactivationManager {
             UserManager.DISALLOW_ADD_USER,
             UserManager.DISALLOW_APPS_CONTROL,
             UserManager.DISALLOW_MODIFY_ACCOUNTS,
+            UserManager.DISALLOW_CONFIG_VPN,
+            UserManager.DISALLOW_CONFIG_WIFI,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) UserManager.DISALLOW_CONFIG_PRIVATE_DNS else null
         )
         restrictionsToClear.forEach { restriction ->
             runCatching { dpm.clearUserRestriction(admin, restriction) }
         }
         runCatching { dpm.setUninstallBlocked(admin, context.packageName, false) }
+        runCatching { dpm.setAlwaysOnVpnPackage(admin, null, false) }
 
         // 2. Clear managed browser restrictions (URLBlocklist, SafeSearch, Incognito lock)
         PolicyEnforcer.MANAGED_BROWSERS.forEach { pkg ->
@@ -265,6 +323,27 @@ object FullDeactivationManager {
             }
         }
         runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME) }
+    }
+
+    private fun showPermanentUnlockNotification(context: Context) {
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "FocusKiosk Full Unlock",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply { setShowBadge(false) }
+                nm.createNotificationChannel(channel)
+            }
+            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_shield)
+                .setContentTitle("Phone Fully Unlocked")
+                .setContentText("All websites, browsers, apps, and restrictions are disabled.")
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NOTIF_ID, notif)
+        }
     }
 
     private fun showNotification(context: Context, endMs: Long) {

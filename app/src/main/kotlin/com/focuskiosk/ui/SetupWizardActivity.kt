@@ -294,25 +294,62 @@ open class SetupWizardActivity : AppCompatActivity() {
     }
 
     private fun renderFullDeactivationActive(endMs: Long) {
-        lockedUntil = endMs
+        val isPermanent = endMs == com.focuskiosk.policy.FullDeactivationManager.PERMANENT_END_MS
+        lockedUntil = if (isPermanent) 0L else endMs
         resetLiveViews()
-        b.tvHeaderSubtitle.text = "FocusKiosk is completely inactive for 24 hours. All apps, browsers, and installs are unlocked."
         b.bottomBar.visibility = View.GONE
         updateBottomPadding()
 
-        val section = form.section(
-            "24h Full Unlock Active",
-            footer = "All locks, browser blocks, Adult Shield, and install restrictions are disabled until this timer ends."
-        )
-        section.row(
-            "Unlocked Until",
-            subtitle = SimpleDateFormat("EEEE, MMM d 'at' h:mm a", Locale.getDefault()).format(Date(endMs)),
-            icon = R.drawable.ic_sym_bolt,
-            iconColor = R.color.ios_green
-        )
-        section.buttonRow("Re-enable Protection Now", R.color.ios_blue, center = true) {
-            com.focuskiosk.policy.FullDeactivationManager.deactivateAndRestoreProtection(this)
-            render()
+        if (isPermanent) {
+            b.tvHeaderSubtitle.text = "Your phone is completely unlocked. All websites, browsers, apps, and installs work normally."
+            val section = form.section(
+                "Phone Fully Unlocked",
+                footer = "All website blocks, Private DNS, browser restrictions, Adult Shield, Focus Locks, and install restrictions are permanently disabled."
+            )
+            section.row(
+                "Status",
+                subtitle = "Unlocked permanently — no locks active",
+                icon = R.drawable.ic_sym_bolt,
+                iconColor = R.color.ios_green
+            )
+            section.buttonRow("Re-apply Full Unlock", R.color.ios_green, center = true) {
+                com.focuskiosk.policy.FullDeactivationManager.activatePermanent(this)
+                android.widget.Toast.makeText(this, "All restrictions & website blocks cleared ✓", android.widget.Toast.LENGTH_SHORT).show()
+                render()
+            }
+            section.buttonRow("Re-enable Protection", R.color.ios_blue, center = true) {
+                com.focuskiosk.policy.FullDeactivationManager.deactivateAndRestoreProtection(this)
+                render()
+            }
+            section.buttonRow("Remove Device Owner (Allow Uninstall)", R.color.ios_red, center = true) {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Remove Device Owner?")
+                    .setMessage("This will remove FocusKiosk as Device Owner so you can uninstall it completely from Settings. Silent OTA updates will no longer work.")
+                    .setPositiveButton("Remove") { _, _ ->
+                        val removed = com.focuskiosk.policy.FullDeactivationManager.removeDeviceOwner(this)
+                        val msg = if (removed) "Device Owner removed. You can now uninstall FocusKiosk." else "Could not remove Device Owner (or already removed)."
+                        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+                        render()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        } else {
+            b.tvHeaderSubtitle.text = "FocusKiosk is completely inactive for 24 hours. All apps, browsers, and installs are unlocked."
+            val section = form.section(
+                "24h Full Unlock Active",
+                footer = "All locks, browser blocks, Adult Shield, and install restrictions are disabled until this timer ends."
+            )
+            section.row(
+                "Unlocked Until",
+                subtitle = SimpleDateFormat("EEEE, MMM d 'at' h:mm a", Locale.getDefault()).format(Date(endMs)),
+                icon = R.drawable.ic_sym_bolt,
+                iconColor = R.color.ios_green
+            )
+            section.buttonRow("Re-enable Protection Now", R.color.ios_blue, center = true) {
+                com.focuskiosk.policy.FullDeactivationManager.deactivateAndRestoreProtection(this)
+                render()
+            }
         }
         addAlarmSection()
         addUpdateSection()
