@@ -1,8 +1,8 @@
 {
-  "versionCode": 60,
-  "versionName": "1.10.8",
-  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.8/FocusKiosk.apk",
-  "sha256": "5c84ba0677e5175baa957363c990355de5498eb702b8a02e830d3deae7a2f9e1",
-  "releaseNotes": "v1.10.8: One-time 24-hour full deactivation — suspends all Focus Locks, browser blocks, Adult Shield, Private DNS, and install restrictions for 24 hours, then auto-restores protection.",
+  "versionCode": 61,
+  "versionName": "1.10.9",
+  "apkUrl": "https://github.com/editorjisan/FocusKiosk/releases/download/v1.10.9/FocusKiosk.apk",
+  "sha256": "38e683c9c08da485013bf5dda6ab23ab56525b03f78c0d0fb052c01dceb2b519",
+  "releaseNotes": "v1.10.9: Permanent full phone unlock — permanently disables all website blocks, Private DNS, browser restrictions, Adult Shield, Focus Locks, VPN filtering, and install restrictions so everything works normally.",
   "minSdkVersion": 28
 }
